@@ -418,18 +418,33 @@ def extract_sync(d: Doc) -> None:
             break
 
 
-async def _vision_pdf(d: Doc, api_key: str) -> Optional[List[str]]:
-    """A scanned PDF, or one whose Hebrew came out reversed: Gemini reads the file itself. Returns the text per page or None."""
+def wants_vision(text: str, total_pages: int, size: int) -> bool:
+    """Should Gemini read this PDF itself instead of the text layer? Yes when there is no usable text layer (a scan), when Hebrew came out reversed, or when the document is
+    Hebrew and short (exercise sheets: the text layer scrambles the order of Hebrew and Latin runs, and an exponent glues itself to the number beside it: "1.0 m/sec2" became 21.0)."""
+    if size > VISION_MAX_BYTES:
+        return False
+    if len(text.strip()) < 40 * max(1, min(total_pages, 5)) or hebrew_reversed(text):
+        return True
+    hebrew = len(re.findall(r"[\u0590-\u05FF]", text)) >= 30
+    return hebrew and total_pages <= 12 and size <= 8 * 1024 * 1024
+
+
+VISION_PROMPT = ("תמלל במדויק את כל מה שכתוב במסמך: כל הטקסט, כותרות, סעיפים, טבלאות (כטקסט מסודר, שורה לכל שורת טבלה) ושרטוטים (תאר בקצרה במשפט אחד בסוגריים מרובעים). "
+                 "שמור על שפת המקור, על הסדר הנכון של עברית, ועל המספרים כפי שהם. יחידות וחזקות כתוב בתווים רגילים או ביוניקוד (m/sec², m/s, ½, √, ·, ×) ולעולם לא ב-LaTeX ובלי סימני $. "
+                 "אל תדביק חזקה או אינדקס למספר שלידם (\"1.0 m/sec²\" נשאר 1.0 m/sec²). לפני כל עמוד כתוב שורה בפורמט ===עמוד N=== ובלי שום הסבר או הערה משלך.")
+
+
+async def _vision_pdf(d: Doc, api_key: str, timeout: int = 30) -> Optional[List[str]]:
+    """A scanned PDF, one whose Hebrew came out reversed, or a short Hebrew one: Gemini reads the file itself. Returns the text per page or None."""
     if not api_key or len(d.data) > VISION_MAX_BYTES:
         return None
     import base64
     from rag_engine import _generate_once
-    prompt = ("תמלל במדויק את כל הטקסט שבמסמך (כולל טבלאות כטקסט מסודר, נוסחאות ככתובות, וכותרות). שמור על שפת המקור והסדר הנכון של עברית. "
-              "לפני כל עמוד כתוב שורה בפורמט ===עמוד N=== ובלי שום הסבר או הערה משלך.")
+    prompt = VISION_PROMPT
     try:
         content = await asyncio.wait_for(_generate_once(
             [{"role": "user", "parts": [{"inline_data": {"mime_type": "application/pdf", "data": base64.b64encode(d.data).decode("ascii")}}, {"text": prompt}]}],
-            api_key, max_output_tokens=24000, call_type="doc_read"), timeout=75)
+            api_key, max_output_tokens=24000, call_type="doc_read"), timeout=timeout)
     except Exception:
         return None
     txt = "".join(p.get("text", "") for p in (content or {}).get("parts", []) if isinstance(p, dict)).strip()
@@ -451,9 +466,9 @@ async def ensure_text(d: Doc, api_key: str = "") -> Doc:
     if d.kind == "pdf" and not d.vision_tried:
         joined = "\n".join(d.pages or [])
         sparse = len(joined.strip()) < 40 * max(1, min(d.total_pages, 5))
-        if sparse or hebrew_reversed(joined):
+        if wants_vision(joined, d.total_pages, len(d.data)):
             d.vision_tried = True
-            pages = await _vision_pdf(d, api_key)
+            pages = await _vision_pdf(d, api_key, 60 if (sparse or hebrew_reversed(joined)) else 30)
             if pages:
                 d.pages, d.via = pages, "vision"
             elif sparse:
