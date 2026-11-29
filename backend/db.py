@@ -536,6 +536,50 @@ class Database:
                 rows = await cur.fetchall()
         return [dict(r) for r in rows]
 
+    _STOP_WORDS = frozenset("מה מי זו זה זאת איך כמה האם של על עם את אני אתה יש לי לא אפשר אז גם או כל רוצה צריך יכול מתי איפה למה לגבי the and for are what how when where can you your with this that who does about tell me".split())
+
+    @classmethod
+    def query_words(cls, query: str) -> List[str]:
+        """The words of a question that say something: 3+ letters, no question words. Hebrew one-letter prefixes (ב ל ה ו מ ש כ) are also tried off."""
+        out: List[str] = []
+        for w in re.findall(r"[\w'\"׳״-]{3,}", str(query or "").lower()):
+            w = w.strip("'\"-")
+            if len(w) < 3 or w in cls._STOP_WORDS:
+                continue
+            for v in (w, w[1:] if len(w) > 3 and w[0] in "בלהומשכ" else w):
+                if len(v) >= 3 and v not in out and v not in cls._STOP_WORDS:
+                    out.append(v)
+        return [w.replace("\\", "").replace("%", "").replace("_", "") for w in out][:12]
+
+    async def hybrid_search_chunks(self, query: str, query_embedding: Optional[List[float]], top_k: int = 3) -> List[Dict[str, Any]]:
+        """Vector search, re-ranked by the words of the question: a chunk that CONTAINS the words asked about ("Lucia Caminos") is lifted above one that is only near in meaning.
+        Each result has `similarity` (the vector one) and `score` (similarity + 0.06 for each of up to 3 matched words); the list is ordered by score."""
+        vec = _vector_literal(query_embedding)
+        if not vec:
+            return await self.keyword_search_chunks(query, top_k)
+        words = self.query_words(query)
+        async with _get_pool().connection() as conn:
+            async with conn.cursor(row_factory=dict_row) as cur:
+                await cur.execute(
+                    "select id, title, text, category, 1 - (embedding <=> %s::vector) as similarity from knowledge_chunks where embedding is not null order by embedding <=> %s::vector limit 10;", (vec, vec))
+                rows = [dict(r) for r in await cur.fetchall()]
+                if words:
+                    await cur.execute(
+                        """select id, title, text, category, 1 - (embedding <=> %s::vector) as similarity from knowledge_chunks c
+                           where embedding is not null and exists (select 1 from unnest(%s::text[]) t where c.title ilike '%%' || t || '%%' or c.text ilike '%%' || t || '%%')
+                           order by embedding <=> %s::vector limit 8;""", (vec, words, vec))
+                    rows += [dict(r) for r in await cur.fetchall()]
+        seen: Dict[Any, Dict[str, Any]] = {}
+        for r in rows:
+            if r["id"] in seen:
+                continue
+            hay = (str(r["title"] or "") + " " + str(r["text"] or "")).lower()
+            base = {w for w in words if len(w) >= 3}
+            matched = sum(1 for w in base if w in hay)
+            r["score"] = float(r["similarity"]) + 0.06 * min(3, matched)
+            seen[r["id"]] = r
+        return sorted(seen.values(), key=lambda r: -r["score"])[:top_k]
+
     async def keyword_search_chunks(self, query: str, top_k: int = 3) -> List[Dict[str, Any]]:
         """The fallback when the embedding service is down: a plain word search (title matches count triple). Hebrew one-letter prefixes (ב ל ה ו מ ש כ) are also tried off."""
         words = []

@@ -60,6 +60,15 @@ check("language note: Hebrew gets none", r._answer_language_note("איך משל�
 check("language note: only numbers get none", r._answer_language_note("12345 ?") == "")
 check("language note: the card marker is not part of the question", r._answer_language_note("איך משלמים\n\n[Как оплатить]") == "")
 
+# ---- the words of a question that a chunk must contain to be lifted (hybrid search)
+from db import Database
+qw = Database.query_words
+check("query words: question words are dropped, the names stay", "לוסיה" in qw("מי זו לוסיה קמינוס") and "קמינוס" in qw("מי זו לוסיה קמינוס") and "מי" not in qw("מי זו לוסיה קמינוס") and "זו" not in qw("מי זו לוסיה קמינוס"))
+check("query words: Hebrew prefixes are also tried off", "ספרייה" in qw("מה שעות הפתיחה בספרייה") and "בספרייה" in qw("מה שעות הפתיחה בספרייה"))
+check("query words: GTA 6 keeps its name", "gta" in qw("מה זה GTA 6"))
+check("query words: nothing to search for gives nothing", qw("מה זה") == [] and qw("") == [])
+check("query words: no wildcard characters get through", all("%" not in w and "_" not in w for w in qw("100% שכר_לימוד")))
+
 # ---- greetings and thanks in every language are not searched
 for w in ["היי", "תודה רבה", "thanks a lot", "Hello!", "merci beaucoup", "Привет", "спасибо большое", "شكرا", "مرحبا!", "السلام عليكم", "bonsoir", "good morning"]:
     check("smalltalk: " + w, r._is_smalltalk(w))

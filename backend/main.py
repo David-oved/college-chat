@@ -1210,6 +1210,8 @@ async def check_student_quota(user_id: str):
 
 SUMMARIZE_AFTER_MESSAGES = 16  # אחרי כמה הודעות בשיחה מתחילים לדחוס הודעות ישנות לסיכום
 KEEP_RECENT_MESSAGES = 12  # כמה הודעות אחרונות נשארות מילה-במילה (לא מסוכמות)
+KB_MIN_SCORE = 0.56         # a chunk below this score (vector similarity + a boost for the words asked about) is not about the question and is not given to the model
+KB_SURE_SCORE = 0.60        # the "found: ..." line is shown only for a match at least this clear
 
 
 async def _prefetch_courses(wstoken, moodle_user_id):
@@ -1345,7 +1347,11 @@ async def _stream_chat_response(
                 if not embedding:                                    # the embedding service is down or out of quota: a plain word search is better than "no information"
                     print("[chat] no embedding: keyword search instead")
                     return await db.keyword_search_chunks(q, top_k=3)
-                return await db.search_similar_chunks(embedding, top_k=3)
+                # Vector search re-ranked by the words asked about. (Found by testing: a question about something the college does not cover - "GTA 6", pizza - used to get its three
+                # NEAREST chunks anyway, scores 0.50 to 0.55 (library, campus map...), handed to the model as "official material" and announced as "found information about the library".
+                # Measured: right answers start at 0.56, unrelated ones end at 0.55. Below that a chunk is not about the question.)
+                found = await db.hybrid_search_chunks(q, embedding, top_k=3)
+                return [c for c in found if float(c.get("score", c.get("similarity", 0)) or 0) >= KB_MIN_SCORE]
             except Exception as e:
                 print(f"[chat] knowledge search failed: {type(e).__name__}: {e}")
                 return []
@@ -1413,7 +1419,8 @@ async def _stream_chat_response(
         except Exception:
             pass
         if emit_status and relevant_chunks:
-            yield status_event(s="kbdone", t=str(relevant_chunks[0].get("title") or "")[:60])      # what it found (the client shows "found: ...")
+            if float(relevant_chunks[0].get("score", relevant_chunks[0].get("similarity", 0)) or 0) >= KB_SURE_SCORE:       # only a clear match is announced ("found: ...")
+                yield status_event(s="kbdone", t=str(relevant_chunks[0].get("title") or "")[:60])
         if moodle_token and moodle_user_id:
             _spawn(_prefetch_courses(moodle_token, moodle_user_id))      # רוב השאלות צריכות את רשימת הקורסים: מחממים את המטמון במקביל לחיפוש
         # שאלת הסטודנט עוד לא נשמרה (נשמרת עכשיו ברקע), ולכן ההיסטוריה שנשלפה היא רק מה שלפניה
