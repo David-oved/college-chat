@@ -685,6 +685,10 @@ async def _exec_read_file(wstoken, moodle_user_id, args) -> Tuple[Any, str]:
     except docreader.DocError as e:
         return None, "לא נקרא: " + _READ_ERR.get(e.code, e.msg)
     label = docreader.KIND_LABEL.get(d.kind, "קובץ")
+    try:
+        await docreader.remember_doc(docreader.CURRENT_CONV.get(), ref, d.name, "read")        # a follow-up question in this conversation is then understood to be about it
+    except Exception:
+        pass
     if not d.pages:
         return None, (f"בקובץ \"{d.name}\" ({label}) לא נמצא טקסט לקריאה (ייתכן שזה סריקה או תמונה). אפשר לשלוח אותו לסטודנט להורדה.")
     text, nums, whole = docreader.pick(d.pages, str(args.get("search") or ""), part)

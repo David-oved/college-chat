@@ -93,6 +93,13 @@ class Database:
                         calls int not null default 0, fails int not null default 0, primary key (user_id, usage_date, model));""")
         except Exception as e:
             print(f"[db] could not ensure the personal AI tables: {e}")
+        # the documents the bot read or sent in a conversation (so a follow-up question is understood to be about them): a small JSON text on the conversation
+        try:
+            async with pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("alter table conversations add column if not exists docs text;")
+        except Exception as e:
+            print(f"[db] could not ensure the conversation docs column: {e}")
         # זיכרון הבוט לכל משתמש: עובדות שהסטודנט סיפר (למשל "עזבתי את הקורס X") - נשמרות בשרת, לכל משתמש לחוד
         try:
             async with pool.connection() as conn:
@@ -1132,6 +1139,18 @@ class Database:
                 await cur.execute("select summary from conversations where id = %s;", (conversation_id,))
                 row = await cur.fetchone()
         return (row[0] if row else "") or ""
+
+    async def get_conversation_docs(self, conversation_id: str) -> str:
+        async with _get_pool().connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute("select docs from conversations where id = %s;", (conversation_id,))
+                row = await cur.fetchone()
+        return (row[0] if row else "") or ""
+
+    async def set_conversation_docs(self, conversation_id: str, docs: str):
+        async with _get_pool().connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute("update conversations set docs = %s where id = %s;", (docs, conversation_id))
 
     async def update_conversation_summary(self, conversation_id: str, summary: str):
         async with _get_pool().connection() as conn:

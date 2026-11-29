@@ -1434,8 +1434,19 @@ async def _stream_chat_response(
         # שאלת הסטודנט עוד לא נשמרה (נשמרת עכשיו ברקע), ולכן ההיסטוריה שנשלפה היא רק מה שלפניה
         save_task = _spawn(_save_user_message(conversation_id, question))
 
+        # the files of this conversation (read by the bot, sent as a card, or opened in the preview): a follow-up question is about them
+        docreader.CURRENT_CONV.set(conversation_id)
+        docs_note = ""
+        if moodle_token and moodle_user_id:
+            try:
+                if isinstance(ctx, dict) and ctx.get("f") and decode_file_ref(str(ctx.get("f") or "")[:1700]):
+                    await docreader.remember_doc(conversation_id, str(ctx["f"])[:1700], str(ctx.get("n") or "")[:120], "sent")
+                docs_note = docreader.context_note(await docreader.active_docs(conversation_id))
+            except Exception as e:
+                print(f"[chat] docs context skipped: {type(e).__name__}: {e}")
+
         answer_stream = stream_chat_with_tools(
-            question + _ctx_text(ctx), relevant_chunks, api_key, bot_identity, catalog, conversation_summary, recent_messages or [],
+            question + _ctx_text(ctx) + docs_note, relevant_chunks, api_key, bot_identity, catalog, conversation_summary, recent_messages or [],
             username=username, moodle_token=moodle_token, moodle_user_id=moodle_user_id,
             enabled_functions=set(enabled_functions) if enabled_functions is not None else None,
             memories=memories, user_id=user_id, emit_status=emit_status, lang=lang,
@@ -1471,6 +1482,13 @@ async def _stream_chat_response(
                 full_answer = langmsg.msg("stalled", question)
                 yield full_answer
 
+        sent = [(m.group(1), m.group(2)) for m in re.finditer(r"\[\[file:([A-Za-z0-9_-]{4,1700})\|([^\]\n|]{1,120})", full_answer)][:4]       # files handed to the student in this answer
+
+        async def _remember_sent():
+            for r_, n_ in reversed(sent):                                  # one after the other, so the first one named ends up the latest
+                await docreader.remember_doc(conversation_id, r_, n_, "sent")
+        if sent:
+            _spawn(_remember_sent())
         _spawn(_finish_chat(conversation_id, full_answer, save_task, api_key))     # הזרם נסגר עכשיו; השמירה והסיכום ברקע
 
     return StreamingResponse(response_generator(), media_type="text/plain; charset=utf-8")

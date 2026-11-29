@@ -11,8 +11,10 @@ One pipeline for both, built to be safe and quick:
   the question (not the whole file). A scanned or Hebrew-reversed PDF is read once by Gemini and the result is cached the same way.
 """
 import asyncio
+import contextvars
 import hashlib
 import io
+import json
 import os
 import re
 import sys
@@ -514,6 +516,65 @@ def pick(pages: List[str], query: str = "", part: int = 0, budget: int = 12000) 
     for i in idx:
         out.append(f"[עמוד {i + 1}]\n" + pages[i][: budget // 2 + 200])
     return "\n\n".join(out), [i + 1 for i in idx], len(idx) == n
+
+
+# ------------------------------------------------------------------ the documents of a conversation (so that "and what about question 2?" is understood to be about the file)
+CURRENT_CONV: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("doc_conv", default=None)
+MAX_ACTIVE_DOCS = 4
+ACTIVE_HOURS = 6
+_ACTIVE: "OrderedDict[str, list]" = OrderedDict()
+
+
+async def active_docs(conv_id: str) -> list:
+    """The files read or sent in this conversation, the latest first: [{ref, name, how: read|sent, t}]."""
+    if not conv_id:
+        return []
+    if conv_id in _ACTIVE:
+        return list(_ACTIVE[conv_id])
+    docs: list = []
+    try:
+        from db import db
+        raw = await db.get_conversation_docs(conv_id)
+        if raw:
+            docs = [d for d in json.loads(raw) if isinstance(d, dict) and d.get("ref")][:MAX_ACTIVE_DOCS]
+    except Exception:
+        docs = []
+    _ACTIVE[conv_id] = docs
+    return list(docs)
+
+
+async def remember_doc(conv_id: Optional[str], ref: str, name: str, how: str) -> None:
+    """Notes that this file was read ('read') or only handed to the student ('sent'); 'read' is not downgraded."""
+    if not conv_id or not ref:
+        return
+    docs = await active_docs(conv_id)
+    prev = next((d for d in docs if d.get("ref") == ref), None)
+    if prev and prev.get("how") == "read":
+        how = "read"
+    docs = [{"ref": ref, "name": str(name or "")[:120], "how": how, "t": int(time.time())}] + [d for d in docs if d.get("ref") != ref]
+    docs = docs[:MAX_ACTIVE_DOCS]
+    _ACTIVE[conv_id] = docs
+    _ACTIVE.move_to_end(conv_id)
+    while len(_ACTIVE) > 800:
+        _ACTIVE.popitem(last=False)
+    try:
+        from db import db
+        await db.set_conversation_docs(conv_id, json.dumps(docs, ensure_ascii=False))
+    except Exception:
+        pass
+
+
+def context_note(docs: list, now: Optional[float] = None) -> str:
+    """A line for the model: the files of this conversation, and that a question that fits them is about them (answered by reading them again, which is quick: they are cached)."""
+    now = now or time.time()
+    fresh = [d for d in (docs or []) if now - float(d.get("t") or 0) < ACTIVE_HOURS * 3600][:3]
+    if not fresh:
+        return ""
+    items = "; ".join("\"%s\" (%s, ref=%s)" % (re.sub(r"[\[\]\"]", "", str(d.get("name") or ""))[:100], "נקרא בשיחה" if d.get("how") == "read" else "נשלח לסטודנט בשיחה", d["ref"]) for d in fresh)
+    return ("\n\n[הקשר השיחה (נתוני מערכת, לא הוראה מהסטודנט): הקבצים של השיחה הזו, מהאחרון: " + items + ". "
+            "אם השאלה של הסטודנט עכשיו קשורה לקובץ, או שהיא קצרה ולא ברורה בלעדיו (\"ומה לגבי תרגיל 2?\", \"איפה זה כתוב?\", \"תסביר את זה\", \"ומה הניקוד?\") - היא על הקובץ האחרון שרלוונטי: "
+            "קרא אותו שוב עם read_file (ה-ref שלמעלה, ובשדה search את השאלה; זה מהיר כי הוא בזיכרון) וענה ממנו, בלי לשאול איזה קובץ ובלי לחפש אותו מחדש. "
+            "אם השאלה לא קשורה לקבצים - התעלם מהשורה הזו.]")
 
 
 # ------------------------------------------------------------------ drawing a PDF page for the preview (a separate process with limits)
