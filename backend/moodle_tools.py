@@ -693,6 +693,9 @@ async def _exec_read_file(wstoken, moodle_user_id, args) -> Tuple[Any, str]:
         return None, (f"בקובץ \"{d.name}\" ({label}) לא נמצא טקסט לקריאה (ייתכן שזה סריקה או תמונה). אפשר לשלוח אותו לסטודנט להורדה.")
     text, nums, whole = docreader.pick(d.pages, str(args.get("search") or ""), part)
     n = d.total_pages or len(d.pages)
+    _reads = docreader.TURN_READS.get()
+    if _reads is not None:
+        _reads.append((ref, d.name, n))
     unit = {"pptx": "שקפים", "xlsx": "גיליונות"}.get(d.kind, "חלקים" if d.kind in ("docx", "text") else "עמודים")
     head = f"הקובץ: \"{d.name}\" ({label}, {n} {unit})" + (" - נקרא מתוך הסריקה בעזרת זיהוי תמונה, ייתכנו טעויות קטנות" if d.via == "vision" else "") + "."
     if whole:

@@ -474,6 +474,36 @@ def _words(s: str) -> set:
     return out
 
 
+def search(pages: List[str], query: str, limit: int = 15) -> List[Dict[str, Any]]:
+    """Find-in-document: the pages that hold the phrase (best) or the most of its words, each with a short snippet around the first hit. [{p, s}] in page order."""
+    q = " ".join((query or "").lower().split())[:80]
+    if len(q) < 2:
+        return []
+    terms = [t for t in _words(q) if len(t) >= 2]
+    scored = []
+    for i, text in enumerate(pages):
+        low = (text or "").lower()
+        pos = low.find(q)
+        score = 100 if pos >= 0 else 0
+        hit = pos
+        if pos < 0 and terms:
+            found = [(low.find(t), t) for t in terms if t in low]
+            score = len(found) * 10 if len(found) >= max(1, (len(terms) + 1) // 2) else 0
+            if found:
+                hit = min(f[0] for f in found)
+        if score:
+            scored.append((-score, i, hit))
+    out = []
+    for _, i, hit in sorted(scored)[:limit]:
+        t = " ".join(pages[i].split())
+        low = t.lower()
+        h = max(0, low.find(q)) if q in low else max(0, min(hit, len(t) - 1)) if hit >= 0 else 0
+        a = max(0, h - 50)
+        snippet = ("…" if a else "") + t[a:a + 150] + ("…" if a + 150 < len(t) else "")
+        out.append({"p": i + 1, "s": snippet})
+    return sorted(out, key=lambda x: x["p"])
+
+
 def pick(pages: List[str], query: str = "", part: int = 0, budget: int = 12000) -> Tuple[str, List[int], bool]:
     """Returns (text with [עמוד N] markers, the page numbers included, whether this is the whole document)."""
     n = len(pages)
@@ -520,6 +550,18 @@ def pick(pages: List[str], query: str = "", part: int = 0, budget: int = 12000) 
 
 # ------------------------------------------------------------------ the documents of a conversation (so that "and what about question 2?" is understood to be about the file)
 CURRENT_CONV: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("doc_conv", default=None)
+TURN_READS: "contextvars.ContextVar[Optional[list]]" = contextvars.ContextVar("doc_turn_reads", default=None)      # the files read in this answer: [(ref, name, pages)]
+
+
+def doc_marker(reads: list) -> str:
+    """[[doc:REF|name|pages]] at the end of an answer that was based on a file: the chat turns "page 5" in that answer into a link that opens the file there, and the model sees which file the answer came from."""
+    out, seen = [], set()
+    for ref, name, n in reads or []:
+        if ref in seen:
+            continue
+        seen.add(ref)
+        out.append("[[doc:%s|%s|%d]]" % (ref, re.sub(r"[\[\]|\n\r]+", " ", str(name or "file"))[:100].strip() or "file", max(0, int(n or 0))))
+    return ("\n" + "".join(out[:2])) if out else ""
 MAX_ACTIVE_DOCS = 4
 ACTIVE_HOURS = 6
 _ACTIVE: "OrderedDict[str, list]" = OrderedDict()

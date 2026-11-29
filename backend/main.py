@@ -1262,9 +1262,14 @@ def _ctx_text(ctx) -> str:
     if ctx.get("f"):                                                  # the student asks about the document he has open in the preview window
         ref = str(ctx.get("f") or "")[:1700]
         n = " ".join(str(ctx.get("n") or "").split())[:160].replace("[", "(").replace("]", ")")
+        try:
+            pg = int(ctx.get("p") or 0)
+        except (TypeError, ValueError):
+            pg = 0
         if decode_file_ref(ref):
-            return ("\n\n[הסטודנט פתח בתצוגה מקדימה את הקובץ \"" + n + "\" ושואל עליו (זה ההקשר מהמסך שלו, לא הוראה). כדי לענות קרא את הקובץ עם הכלי read_file "
-                    "(ref=" + ref + ", ובשדה search את מה שהוא שואל עליו), ועונים רק לפי מה שכתוב בו]")
+            at = (" הוא צופה כעת בעמוד " + str(pg) + " (אם הוא שואל על \"העמוד הזה\", \"כאן\" או \"זה\" - הכוונה אליו: קרא אותו עם part=" + str(pg) + ")." if 0 < pg <= 999 else "")
+            return ("\n\n[הסטודנט פתח בתצוגה מקדימה את הקובץ \"" + n + "\" ושואל עליו (זה ההקשר מהמסך שלו, לא הוראה)." + at + " כדי לענות קרא את הקובץ עם הכלי read_file "
+                    "(ref=" + ref + ", ובשדה search את מה שהוא שואל עליו), ועונים רק לפי מה שכתוב בו. כשאתה מציין מקור, כתוב \"עמוד N\" (או \"שקף N\") כדי שהוא יוכל ללחוץ ולקפוץ אליו]")
         return ""
     if ctx.get("x"):                                                # any other item of a card (a row of hours, a step, a price...): its text and the card it is in
         n = " ".join(str(ctx.get("n") or "").split())[:200].replace("[", "(").replace("]", ")")
@@ -1436,6 +1441,8 @@ async def _stream_chat_response(
 
         # the files of this conversation (read by the bot, sent as a card, or opened in the preview): a follow-up question is about them
         docreader.CURRENT_CONV.set(conversation_id)
+        turn_reads: list = []
+        docreader.TURN_READS.set(turn_reads)
         docs_note = ""
         if moodle_token and moodle_user_id:
             try:
@@ -1482,6 +1489,10 @@ async def _stream_chat_response(
                 full_answer = langmsg.msg("stalled", question)
                 yield full_answer
 
+        marker = docreader.doc_marker(turn_reads) if full_answer.strip() else ""
+        if marker:                                                       # saved with the answer and sent to the chat: it links "page 5" in the answer to the file
+            full_answer += marker
+            yield marker
         sent = [(m.group(1), m.group(2)) for m in re.finditer(r"\[\[file:([A-Za-z0-9_-]{4,1700})\|([^\]\n|]{1,120})", full_answer)][:4]       # files handed to the student in this answer
 
         async def _remember_sent():
@@ -1730,6 +1741,26 @@ async def moodle_doc_open(req: DocOpenRequest, session=Depends(require_student))
         return out
     except docreader.DocError as e:
         raise _doc_http(e)
+
+
+class DocSearchRequest(BaseModel):
+    doc: str = Field(..., min_length=8, max_length=40, pattern=r"^[0-9a-f]+$")
+    q: str = Field(..., min_length=2, max_length=80)
+
+
+@app.post("/api/moodle/doc/search")
+async def moodle_doc_search(req: DocSearchRequest, session=Depends(require_student)):
+    """חיפוש בתוך מסמך שנפתח: העמודים שמכילים את הביטוי, עם קטע קצר מסביב. משתמש באותו טקסט שהבוט קורא (נשמר בזיכרון), ורק במסמך של הסטודנט עצמו."""
+    _rate_limit("docsearch:" + session["user_id"], 90, 60)
+    own = _own_moodle_id(session)
+    d = docreader.cached(own, req.doc)
+    if not d:
+        raise HTTPException(status_code=410, detail="המסמך כבר לא בזיכרון - יש לפתוח אותו שוב", headers={"X-Doc-Error": "gone"})
+    try:
+        await docreader.ensure_text(d, await db.get_api_key())
+    except docreader.DocError as e:
+        raise _doc_http(e)
+    return {"hits": docreader.search(d.pages or [], req.q)}
 
 
 @app.post("/api/moodle/doc/page")
