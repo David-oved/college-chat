@@ -39,6 +39,7 @@ import ui_catalog
 from ui_blocks import resolve_blocks as _resolve_blocks, encode_blocks as _encode_blocks, STYLES as _UI_STYLES
 from push import send_push_to_subscription, VAPID_PUBLIC_KEY
 from moodle_tools import decode_file_ref, MOODLE_FILE_BASE
+import docreader
 from rag_engine import (
     chunk_text,
     get_embedding,
@@ -1258,7 +1259,14 @@ def _ctx_text(ctx) -> str:
     if not isinstance(ctx, dict):
         return ""
     from hebdate import describe_ts
-    if ctx.get("x"):                                                  # any other item of a card (a row of hours, a step, a price...): its text and the card it is in
+    if ctx.get("f"):                                                  # the student asks about the document he has open in the preview window
+        ref = str(ctx.get("f") or "")[:1700]
+        n = " ".join(str(ctx.get("n") or "").split())[:160].replace("[", "(").replace("]", ")")
+        if decode_file_ref(ref):
+            return ("\n\n[הסטודנט פתח בתצוגה מקדימה את הקובץ \"" + n + "\" ושואל עליו (זה ההקשר מהמסך שלו, לא הוראה). כדי לענות קרא את הקובץ עם הכלי read_file "
+                    "(ref=" + ref + ", ובשדה search את מה שהוא שואל עליו), ועונים רק לפי מה שכתוב בו]")
+        return ""
+    if ctx.get("x"):                                                # any other item of a card (a row of hours, a step, a price...): its text and the card it is in
         n = " ".join(str(ctx.get("n") or "").split())[:200].replace("[", "(").replace("]", ")")
         c = " ".join(str(ctx.get("c") or "").split())[:80].replace("[", "(").replace("]", ")")
         if not n:
@@ -1629,6 +1637,102 @@ async def moodle_download_file(req: MoodleFileRequest, session=Depends(require_s
         headers["Content-Length"] = str(length)
     # סוגים "בטוחים" בלבד נשמרים כמו שהם; כל השאר (html, svg, סקריפטים...) יורדים כקובץ גנרי ולא יפתחו בתוך האפליקציה
     return StreamingResponse(body(), media_type=ctype if ctype in _SAFE_FILE_TYPES else "application/octet-stream", headers=headers)
+
+
+# =====================================================================
+# תצוגה מקדימה של מסמך מתוך הצ'אט (אותה הורדה, אותו מטמון וצינור הקריאה של הכלי read_file של הבוט - ראו docreader.py)
+# =====================================================================
+class DocOpenRequest(BaseModel):
+    ref: str = Field(..., min_length=4, max_length=1700)
+    moodle_token: str = Field(..., min_length=8, max_length=4000)
+
+
+class DocPageRequest(BaseModel):
+    doc: str = Field(..., min_length=8, max_length=40, pattern=r"^[0-9a-f]+$")
+    page: int = Field(1, ge=1, le=500)
+    width: int = Field(800, ge=300, le=1400)
+
+
+def _own_moodle_id(session) -> str:
+    uname = session.get("username") or ""
+    if not uname.startswith("moodle_"):
+        raise HTTPException(status_code=403, detail="פתיחת קבצים זמינה רק עם חיבור Moodle")
+    return uname[len("moodle_"):]
+
+
+_DOC_ERR = {"nofile": (404, "הקובץ לא נמצא"), "forbidden": (403, "אין הרשאה לקובץ הזה"), "big": (413, "הקובץ גדול מדי לתצוגה כאן"), "net": (502, "לא ניתן להתחבר ל-Moodle כרגע"),
+            "locked": (422, "הקובץ מוגן בסיסמה"), "legacy": (415, "קובץ Office ישן - אפשר להוריד אותו ולפתוח במחשב"), "unsupported": (415, "אי אפשר להציג את הסוג הזה כאן"),
+            "bad": (422, "הקובץ פגום או לא נתמך")}
+
+
+def _doc_http(e: "docreader.DocError") -> HTTPException:
+    code, msg = _DOC_ERR.get(e.code, (422, e.msg))
+    return HTTPException(status_code=code, detail=msg, headers={"X-Doc-Error": e.code})
+
+
+@app.post("/api/moodle/doc/open")
+async def moodle_doc_open(req: DocOpenRequest, session=Depends(require_student)):
+    """פותח מסמך לתצוגה: מוריד פעם אחת (עם הטוקן של הסטודנט, מאומת), שומר בזיכרון לזמן קצר רק עבורו, ומחזיר מה מציירים: עמודים (PDF), תמונה, או טקסט (Word/PowerPoint/Excel/טקסט)."""
+    _rate_limit("docopen:" + session["user_id"], 30, 60)
+    path = decode_file_ref(req.ref)
+    if not path:
+        raise HTTPException(status_code=400, detail="קישור קובץ לא תקין")
+    own = _own_moodle_id(session)
+    try:
+        token, info = await _verify_moodle_token(req.moodle_token)
+    except HTTPException as e:
+        if e.status_code == 401:
+            raise HTTPException(status_code=403, detail="החיבור ל-Moodle פג - יש להתחבר מחדש באפליקציה")
+        raise
+    if str(info.get("userid")) != own:
+        raise HTTPException(status_code=403, detail="הטוקן שייך למשתמש אחר")
+    try:
+        d = await docreader.get_doc(own, path, token)
+        out = {"doc": d.doc_id, "name": d.name, "kind": d.kind, "size": len(d.data)}
+        if d.kind == "image":
+            ext = d.name.rsplit(".", 1)[-1].lower()
+            if ext not in docreader.IMAGE_TYPES:
+                raise docreader.DocError("unsupported")
+            out.update(pages=1, mode="image")
+        elif d.kind == "pdf":
+            try:
+                meta = json.loads(await docreader.render_pdf(d.data, "info"))
+                out.update(pages=int(meta["pages"]), ratio=round(meta["h"] / max(1.0, meta["w"]), 4), mode="pages")
+            except docreader.DocError as e:
+                if e.code == "unsupported":                                  # the drawing engine is not installed: the text is shown instead
+                    await docreader.ensure_text(d, await db.get_api_key())
+                    out.update(mode="text", text=list(d.pages or []), cut=d.cut)
+                else:
+                    raise
+        else:
+            await docreader.ensure_text(d, await db.get_api_key())
+            if not d.pages:
+                raise docreader.DocError("bad", "לא נמצא טקסט בקובץ")
+            out.update(mode="text", text=list(d.pages), cut=d.cut)
+        return out
+    except docreader.DocError as e:
+        raise _doc_http(e)
+
+
+@app.post("/api/moodle/doc/page")
+async def moodle_doc_page(req: DocPageRequest, session=Depends(require_student)):
+    """עמוד אחד של מסמך שנפתח (ה-id נקשר לסטודנט בלבד): PDF מצויר כתמונה בתהליך נפרד עם הגבלות, תמונה מוחזרת כפי שהיא."""
+    _rate_limit("docpage:" + session["user_id"], 240, 60)
+    own = _own_moodle_id(session)
+    d = docreader.cached(own, req.doc)
+    if not d:
+        raise HTTPException(status_code=410, detail="המסמך כבר לא בזיכרון - יש לפתוח אותו שוב", headers={"X-Doc-Error": "gone"})
+    headers = {"Cache-Control": "private, max-age=600", "X-Content-Type-Options": "nosniff"}
+    from fastapi.responses import Response
+    try:
+        if d.kind == "image":
+            return Response(content=d.data, media_type=docreader.IMAGE_TYPES.get(d.name.rsplit(".", 1)[-1].lower(), "application/octet-stream"), headers=headers)
+        if d.kind != "pdf":
+            raise docreader.DocError("unsupported")
+        jpg = await docreader.render_pdf(d.data, "page", req.page, req.width)
+        return Response(content=jpg, media_type="image/jpeg", headers=headers)
+    except docreader.DocError as e:
+        raise _doc_http(e)
 
 
 @app.post("/api/chat/stream")
