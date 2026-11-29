@@ -37,6 +37,26 @@ LIBRARY: List[Dict[str, Any]] = [
                    "items": [{"label": "חדר", "value": "ב-214"}, {"label": "שעות קבלה", "value": "ג' 14:00-16:00"}, {"label": "מייל", "value": "dana@jct.ac.il"}]},
     },
     {
+        "id": "x_whois", "name": "הצגת אדם (מי זה)", "desc": "עיגול עם האות הראשונה של השם, שם ותפקיד, משפט הסבר ושורות עובדות. כרטיס אחד לכל אדם, בלי מקום ריק כשחסר שדה.",
+        "when": "כשמסבירים מי אדם (המפתח של האפליקציה, מרצה, איש צוות, דמות): כרטיס אחד לאדם, לא כמה. title=השם של האדם בלבד, subtitle=התפקיד בשורה אחת, text=משפט או שניים עליו, "
+                "items=עובדות קצרות (label=נושא כמו לימודים או מייל, value=התוכן, detail=הערה קצרה, לא חובה). אל תשים את השם בשדה text ואל תפצל אדם אחד לכמה כרטיסים.",
+        "template": '<div class="hd"><span class="av">{{initial|?}}</span><div class="nm"><h3>{{title}}</h3><small class="sb">{{subtitle}}</small></div></div>'
+                    '<p class="tx">{{text}}</p>'
+                    '<div class="rows">{{#items}}<div class="r"><span class="k">{{label}}</span><span class="v"><b>{{value}}</b><small class="d">{{detail}}</small></span></div>{{/items}}</div>',
+        "css": ".hd{display:flex;gap:12px;align-items:center}"
+               ".av{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:50%;background:var(--bc);color:#fff;font-size:21px;font-weight:850;line-height:1}"
+               ".nm{min-width:0}h3{margin:0;font-size:17px;font-weight:850;line-height:1.25;overflow-wrap:anywhere}"
+               ".sb{display:block;margin-top:2px;color:var(--muted);font-size:13px;line-height:1.35;overflow-wrap:anywhere}"
+               ".tx{margin:10px 0 0;font-size:14px;line-height:1.55;overflow-wrap:anywhere}"
+               ".rows{display:flex;flex-direction:column;margin-top:10px}"
+               ".r{display:flex;gap:12px;justify-content:space-between;align-items:baseline;padding:7px 0;border-top:1px dashed var(--line);font-size:13.5px}"
+               ".k{flex:none;max-width:42%;color:var(--muted)}.v{display:flex;flex-direction:column;align-items:flex-end;min-width:0;text-align:end}"
+               ".v b{font-weight:750;overflow-wrap:anywhere}.d{color:var(--muted);font-size:12px;overflow-wrap:anywhere}"
+               ".tx:empty,.sb:empty,.d:empty,.rows:empty{display:none}",
+        "sample": {"title": "דוד עובד", "subtitle": "מפתח תכונות ה-AI באפליקציה", "text": "סטודנט שנה א' להנדסת תוכנה, אחראי על אורי, העוזר החכם של MoodlePro.", "color": "blue",
+                   "items": [{"label": "לימודים", "value": "הנדסת תוכנה, שנה א'"}, {"label": "מייל", "value": "wbddwd55@gmail.com", "detail": "הצעות ודיווח על תקלות"}]},
+    },
+    {
         "id": "x_steps3", "name": "שלבים בכרטיסים", "desc": "כרטיס לכל שלב עם מספר גדול, מסודרים בשורה (בטלפון נשברים לשורות).",
         "when": "כשיש תהליך קצר של 2 עד 5 שלבים שכדאי לראות במבט אחד (רישום, ערעור, בקשה): title=שם התהליך, items=השלבים (label=השלב, detail=פירוט קצר).",
         "template": '<h3>{{title}}</h3><div class="g">{{#items}}<div class="s"><span class="n"></span><b>{{label}}</b><small>{{detail}}</small></div>{{/items}}</div>',

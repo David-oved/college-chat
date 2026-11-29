@@ -116,13 +116,23 @@ def _icon_html(name: Any) -> str:
     return f'<i data-ic="{n}"></i>' if n else ""
 
 
+_ICON_ATTR = re.compile(r'data-ic\s*=\s*"\s*\{\{\s*icon\s*(?:\|\s*([a-z]+)\s*)?\}\}\s*"')
+
+
 def _fill(tpl: str, d: Dict[str, Any]) -> str:
+    """{{name}} is the value; {{name|fallback}} is the fallback when the model gave none. {{icon}} draws the icon; data-ic="{{icon}}" only fills the name
+    (it used to be nested inside the attribute, which broke the card: the student saw raw characters instead of an icon)."""
+    def icon_name(fallback):
+        return re.sub(r"[^a-z]", "", str(d.get("icon") or fallback or "").lower())[:12]
+
+    tpl = _ICON_ATTR.sub(lambda m: f'data-ic="{icon_name(m.group(1)) or "info"}"', tpl)
+
     def rep(m):
-        k = m.group(1)
+        k, fb = m.group(1), m.group(2)
         if k == "icon":
-            return _icon_html(d.get("icon"))
-        return _e(d.get(k), 300)
-    return re.sub(r"\{\{\s*(\w+)\s*\}\}", rep, tpl)
+            return _icon_html(d.get("icon") or fb)
+        return _e(d.get(k) or fb, 300)
+    return re.sub(r"\{\{\s*(\w+)\s*(?:\|\s*([^{}|]{0,60}?)\s*)?\}\}", rep, tpl)
 
 
 def render(design: Dict[str, Any], b: Dict[str, Any]) -> str:
@@ -135,7 +145,9 @@ def render(design: Dict[str, Any], b: Dict[str, Any]) -> str:
         rows = [_fill(body, {k: x.get(k) for k in ITEM_FIELDS}) for x in items if any(x.get(k) for k in ITEM_FIELDS)]
         return "".join(rows)
     t = re.sub(r"\{\{#items\}\}(.*?)\{\{/items\}\}", loop, tpl, flags=re.S)
-    return _fill(t, {k: b.get(k) for k in FIELDS})
+    d = {k: b.get(k) for k in FIELDS}
+    d["initial"] = next((ch for ch in str(b.get("title") or "") if ch.isalnum()), "")      # {{initial}}: the first letter of the title (an avatar that never needs an icon)
+    return _fill(t, d)
 
 
 def build_block(design: Dict[str, Any], b: Dict[str, Any], common: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -168,7 +180,7 @@ GEN_PROMPT = """אתה מעצב ממשק. המנהל של אפליקציית צ'
 {"name": "שם קצר בעברית", "slug": "אותיות לועזיות קטנות ומספרים בלבד, 2 עד 12 תווים", "when": "משפט אחד: מתי הבוט צריך להשתמש בעיצוב הזה",
  "template": "HTML של הכרטיס", "css": "CSS של הכרטיס", "sample": {"title": "...", "subtitle": "...", "text": "...", "icon": "star", "color": "blue", "items": [{"label": "...", "value": "...", "detail": "..."}]}}
 כללי התבנית: תגיות מותרות בלבד: div span b i em strong small p ul ol li br hr h3 h4 table thead tbody tr th td. מותר רק class ו-data-ic. בלי style, בלי script, בלי קישורים או תמונות.
-מקומות למילוי: {{title}} {{subtitle}} {{text}} {{icon}} (מצייר אייקון; או <i data-ic="star"></i> קבוע). לרשימת פריטים: {{#items}}...{{label}} {{value}} {{detail}}...{{/items}} (הקטע בין התגיות חוזר לכל פריט; בתוכו אפשר גם {{title}} {{text}} {{icon}}).
+מקומות למילוי: {{title}} {{subtitle}} {{text}} {{icon}} (מצייר אייקון; או <i data-ic="star"></i> קבוע; אפשר ערך ברירת מחדל: {{icon|user}}) {{initial}} (האות הראשונה של הכותרת, לעיגול של אדם). לעולם לא לשים {{icon}} בתוך מאפיין. לרשימת פריטים: {{#items}}...{{label}} {{value}} {{detail}}...{{/items}} (הקטע בין התגיות חוזר לכל פריט; בתוכו אפשר גם {{title}} {{text}} {{icon}}).
 אייקונים מותרים: phone mail clock pin book money warning info user calendar file link key shield heart star school tool chat check bolt globe id food home bus wifi print lock bell gift flag.
 כללי CSS: בלי @, url(), position:fixed, z-index. כתוב סלקטורים רגילים לפי ה-class שלך (למשל .row, .big); אפשר "&" לעטיפה החיצונית. הצבע של הכרטיס זמין כמשתנה var(--bc) (הצבע שהבוט בוחר), ועוד: var(--text) var(--muted) var(--line) var(--card). השתמש בהם כדי שזה יתאים למצב כהה ובהיר. הממשק מימין לשמאל (RTL). עיצוב נקי, פינות מעוגלות, ריווח נעים, מתאים לטלפון (רוחב ~340px).
 """
