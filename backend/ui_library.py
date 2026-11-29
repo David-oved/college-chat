@@ -38,8 +38,8 @@ LIBRARY: List[Dict[str, Any]] = [
     },
     {
         "id": "x_whois", "name": "הצגת אדם (מי זה)", "desc": "עיגול עם האות הראשונה של השם, שם ותפקיד, משפט הסבר ושורות עובדות. כרטיס אחד לכל אדם, בלי מקום ריק כשחסר שדה.",
-        "when": "כשמסבירים מי אדם (המפתח של האפליקציה, מרצה, איש צוות, דמות): כרטיס אחד לאדם, לא כמה. title=השם של האדם בלבד, subtitle=התפקיד בשורה אחת, text=משפט או שניים עליו, "
-                "items=עובדות קצרות (label=נושא כמו לימודים או מייל, value=התוכן, detail=הערה קצרה, לא חובה). אל תשים את השם בשדה text ואל תפצל אדם אחד לכמה כרטיסים.",
+        "when": "כשמסבירים מי אדם (מפתח, מרצה, איש צוות, דמות): כרטיס אחד לאדם. title=השם בלבד, subtitle=התפקיד בשורה, text=משפט או שניים עליו, items=עובדות נוספות (label=נושא, value=התוכן בלבד, למשל מייל=הכתובת). "
+                "אל תחזור בשורות על השם או התפקיד, אל תשים שם ב-text, אל תפצל אדם לכמה כרטיסים.",
         "template": '<div class="hd"><span class="av">{{initial|?}}</span><div class="nm"><h3>{{title}}</h3><small class="sb">{{subtitle}}</small></div></div>'
                     '<p class="tx">{{text}}</p>'
                     '<div class="rows">{{#items}}<div class="r"><span class="k">{{label}}</span><span class="v"><b>{{value}}</b><small class="d">{{detail}}</small></span></div>{{/items}}</div>',
