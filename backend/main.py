@@ -1325,7 +1325,7 @@ async def _stream_chat_response(
 
         route = personal_route(question, bool(moodle_token and moodle_user_id))
         import langmsg
-        from rag_engine import _is_smalltalk, _KB_MARKERS, split_topics, contextual_query, merge_chunk_lists
+        from rag_engine import _is_smalltalk, _KB_MARKERS, split_topics, contextual_query, merge_chunk_lists, shuffle_jokes
         head = question.split("\n\n[")[0]
         # Only a plainly college-information question is searched up front (the answer needs it anyway). Everything else goes STRAIGHT to the model, which
         # decides: it can call search_college_info, the Moodle tools, or answer at once. (A greeting or a Moodle question never waits for a search.)
@@ -1351,7 +1351,7 @@ async def _stream_chat_response(
                 # NEAREST chunks anyway, scores 0.50 to 0.55 (library, campus map...), handed to the model as "official material" and announced as "found information about the library".
                 # Measured: right answers start at 0.56, unrelated ones end at 0.55. Below that a chunk is not about the question.)
                 found = await db.hybrid_search_chunks(q, embedding, top_k=3)
-                return [c for c in found if float(c.get("similarity", 0) or 0) >= KB_MIN_SCORE or float(c.get("score", 0) or 0) >= KB_SURE_SCORE]
+                return [shuffle_jokes(c) for c in found if float(c.get("similarity", 0) or 0) >= KB_MIN_SCORE or float(c.get("score", 0) or 0) >= KB_SURE_SCORE]
             except Exception as e:
                 print(f"[chat] knowledge search failed: {type(e).__name__}: {e}")
                 return []

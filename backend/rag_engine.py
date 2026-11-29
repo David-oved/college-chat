@@ -1038,6 +1038,27 @@ _FOLLOW_START = re.compile(r"^(?:ו|וגם\b|אז\b|ואם\b|and\b|also\b|so\b|t
 _FOLLOW_REF = re.compile(r"(?<![א-ת])(?:שם|זה|זאת|זו|היא|הוא|הם|הן|אותו|אותה|אליו|אליה|אליהם|אליהן|בו|בה|בהם|בהן|שלו|שלה|שלהם|עליו|עליה|עליהם|ממנו|ממנה)(?![א-ת])|\b(?:it|its|that|this|there|them|they|those|these|il|elle|ils|elles|ça|cela|y|там|это|его|её|их|هذا|هناك)\b", re.I)
 
 
+JOKES_CATEGORY = "בדיחות והומור"
+_JOKE_LINE = re.compile(r"^\s*\d+[.)]\s+(.*\S)\s*$")
+
+
+def shuffle_jokes(chunk: Dict[str, Any], rnd=None) -> Dict[str, Any]:
+    """A chunk of the jokes category comes with its numbered jokes in a RANDOM order each time (a model asked to pick "any" joke takes the first one, so every student got the same joke).
+    The header and the closing instruction stay where they are; the numbers are written again."""
+    import random
+    if (chunk or {}).get("category") != JOKES_CATEGORY:
+        return chunk
+    lines = str(chunk.get("text") or "").split("\n")
+    idx = [i for i, l in enumerate(lines) if _JOKE_LINE.match(l)]
+    if len(idx) < 3:
+        return chunk
+    items = [_JOKE_LINE.match(lines[i]).group(1) for i in idx]
+    (rnd or random).shuffle(items)
+    for n, i in enumerate(idx):
+        lines[i] = f"{n + 1}. {items[n]}"
+    return {**chunk, "text": "\n".join(lines)}
+
+
 def contextual_query(head: str, previous: str) -> Optional[str]:
     """The text to ALSO search for when `head` looks like a follow-up to the student's previous question, else None."""
     head = " ".join(str(head or "").split())

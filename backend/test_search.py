@@ -69,6 +69,20 @@ check("query words: GTA 6 keeps its name", "gta" in qw("מה זה GTA 6"))
 check("query words: nothing to search for gives nothing", qw("מה זה") == [] and qw("") == [])
 check("query words: no wildcard characters get through", all("%" not in w and "_" not in w for w in qw("100% שכר_לימוד")))
 
+
+# ---- jokes come in a random order (a model asked for "a joke" takes the first one)
+import random as _r
+jk = {"category": "בדיחות והומור", "title": "t", "text": "מאגר בדיחות.\n1. אלף\n2. בית\n3. גימל\n4. דלת\n5. הא\nהנחיה: ספר אחת."}
+orders = set()
+for seed in range(30):
+    out = r.shuffle_jokes(jk, _r.Random(seed))["text"].split("\n")
+    orders.add(out[1])
+    if seed < 2:
+        check("jokes: header, closing line and numbers stay (seed %d)" % seed, out[0] == "מאגר בדיחות." and out[-1] == "הנחיה: ספר אחת." and sorted(x.split(". ", 1)[1] for x in out[1:6]) == ["אלף", "בית", "גימל", "דלת", "הא"] and [x.split(".")[0] for x in out[1:6]] == ["1", "2", "3", "4", "5"])
+check("jokes: the first joke changes between requests", len(orders) >= 3, orders)
+check("jokes: other categories are untouched", r.shuffle_jokes({"category": "מעונות", "text": "1. א\n2. ב\n3. ג"})["text"] == "1. א\n2. ב\n3. ג")
+check("jokes: a chunk without a list is untouched", r.shuffle_jokes({"category": "בדיחות והומור", "text": "רק טקסט"})["text"] == "רק טקסט")
+
 # ---- greetings and thanks in every language are not searched
 for w in ["היי", "תודה רבה", "thanks a lot", "Hello!", "merci beaucoup", "Привет", "спасибо большое", "شكرا", "مرحبا!", "السلام عليكم", "bonsoir", "good morning"]:
     check("smalltalk: " + w, r._is_smalltalk(w))
