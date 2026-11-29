@@ -551,13 +551,25 @@ class Database:
                     out.append(v)
         return [w.replace("\\", "").replace("%", "").replace("_", "") for w in out][:12]
 
+    @classmethod
+    def query_word_groups(cls, query: str) -> List[List[str]]:
+        """The same words, grouped: each asked-about word with its prefix-less form, so a word is counted once however many forms match."""
+        groups: List[List[str]] = []
+        for w in re.findall(r"[\w'\"׳״-]{3,}", str(query or "").lower()):
+            w = w.strip("'\"-")
+            if len(w) < 3 or w in cls._STOP_WORDS:
+                continue
+            forms = [w] + ([w[1:]] if len(w) > 3 and w[0] in "בלהומשכ" and w[1:] not in cls._STOP_WORDS else [])
+            groups.append([f.replace("\\", "").replace("%", "").replace("_", "") for f in forms])
+        return groups[:8]
+
     async def hybrid_search_chunks(self, query: str, query_embedding: Optional[List[float]], top_k: int = 3) -> List[Dict[str, Any]]:
         """Vector search, re-ranked by the words of the question: a chunk that CONTAINS the words asked about ("Lucia Caminos") is lifted above one that is only near in meaning.
-        Each result has `similarity` (the vector one) and `score` (similarity + 0.06 for each of up to 3 matched words); the list is ordered by score."""
+        Each result has `similarity` (the vector one) and `score` (similarity + 0.04 for each of up to 2 matched words, an unrelated chunk that happens to share one word stays under the "clear match" line); the list is ordered by score."""
         vec = _vector_literal(query_embedding)
         if not vec:
             return await self.keyword_search_chunks(query, top_k)
-        words = self.query_words(query)
+        words = self.query_words(query); groups = self.query_word_groups(query)
         async with _get_pool().connection() as conn:
             async with conn.cursor(row_factory=dict_row) as cur:
                 await cur.execute(
@@ -574,9 +586,8 @@ class Database:
             if r["id"] in seen:
                 continue
             hay = (str(r["title"] or "") + " " + str(r["text"] or "")).lower()
-            base = {w for w in words if len(w) >= 3}
-            matched = sum(1 for w in base if w in hay)
-            r["score"] = float(r["similarity"]) + 0.06 * min(3, matched)
+            matched = sum(1 for g in groups if any(f in hay for f in g))
+            r["score"] = float(r["similarity"]) + 0.04 * min(2, matched)
             seen[r["id"]] = r
         return sorted(seen.values(), key=lambda r: -r["score"])[:top_k]
 

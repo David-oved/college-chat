@@ -1210,7 +1210,7 @@ async def check_student_quota(user_id: str):
 
 SUMMARIZE_AFTER_MESSAGES = 16  # אחרי כמה הודעות בשיחה מתחילים לדחוס הודעות ישנות לסיכום
 KEEP_RECENT_MESSAGES = 12  # כמה הודעות אחרונות נשארות מילה-במילה (לא מסוכמות)
-KB_MIN_SCORE = 0.56         # a chunk below this score (vector similarity + a boost for the words asked about) is not about the question and is not given to the model
+KB_MIN_SCORE = 0.56         # a chunk whose vector similarity is below this is not about the question and is not given to the model, unless the words asked about also match it (score at least KB_SURE_SCORE)
 KB_SURE_SCORE = 0.60        # the "found: ..." line is shown only for a match at least this clear
 
 
@@ -1351,7 +1351,7 @@ async def _stream_chat_response(
                 # NEAREST chunks anyway, scores 0.50 to 0.55 (library, campus map...), handed to the model as "official material" and announced as "found information about the library".
                 # Measured: right answers start at 0.56, unrelated ones end at 0.55. Below that a chunk is not about the question.)
                 found = await db.hybrid_search_chunks(q, embedding, top_k=3)
-                return [c for c in found if float(c.get("score", c.get("similarity", 0)) or 0) >= KB_MIN_SCORE]
+                return [c for c in found if float(c.get("similarity", 0) or 0) >= KB_MIN_SCORE or float(c.get("score", 0) or 0) >= KB_SURE_SCORE]
             except Exception as e:
                 print(f"[chat] knowledge search failed: {type(e).__name__}: {e}")
                 return []
