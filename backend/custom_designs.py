@@ -139,6 +139,9 @@ def render(design: Dict[str, Any], b: Dict[str, Any]) -> str:
     """Fills the (already sanitized) template with the model's values. Values are escaped; the template is the only source of tags."""
     tpl = design["template"]
     items = [x for x in (b.get("items") or []) if isinstance(x, dict)][:12]
+    shown = {" ".join(str(b.get(k) or "").split()).casefold() for k in ("title", "subtitle", "text")} - {""}
+    # a row that only repeats the title, the subtitle or the text above it is dropped (a model often lists "role: <the role already in the header>")
+    items = [x for x in items if " ".join(str(x.get("value") or "").split()).casefold() not in shown or any(x.get(k) for k in ("detail", "text", "title"))]
 
     def loop(m):
         body = m.group(1)

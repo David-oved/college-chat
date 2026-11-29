@@ -52,6 +52,9 @@ check("whois: with only a name and a role there is no rows block content", only 
 check("whois: the empty parts are hidden by css", ":empty" in only["css"] and "display:none" in only["css"])
 check("whois: css is scoped to its own class", all(s.startswith(".aiX_whois") for s in re.findall(r"(?:^|\})([^{}]+)\{", only["css"]) for s in s.split(",")))
 
+rep = cd.build_block(d, {"title": "דוד עובד", "subtitle": "סטודנט", "items": [{"label": "שם", "value": "דוד עובד"}, {"label": "תפקיד", "value": "סטודנט"}, {"label": "מייל", "value": "a@b.co"}]}, {"co": "blue"})
+check("rows that repeat the title or the subtitle are dropped", rep["h"].count('class="r"') == 1 and "a@b.co" in rep["h"], rep["h"])
+
 # every ready-made design stays valid
 for x in LIBRARY:
     try:
