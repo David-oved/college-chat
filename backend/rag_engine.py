@@ -572,7 +572,7 @@ def _build_chat_user_turn(
 {context_text}
 =============================
 
-שאלת הסטודנט (הנוכחית): {question}{_answer_language_note(question, ui_lang)}
+שאלת הסטודנט (הנוכחית): {question}{_answer_language_note(question, ui_lang)}{followup_note(question, recent_messages)}
 תשובה (בהתבסס אך ורק על המידע המצורף למעלה, ותוך המשכיות עם השיחה אם רלוונטי):"""
 
 
@@ -1037,6 +1037,42 @@ def _split_topics_other(head: str) -> List[str]:
 # A short follow-up ("and how much does it cost?", "ומתי היא פתוחה") means nothing to a search on its own: it is searched together with the question before it.
 _FOLLOW_START = re.compile(r"^(?:ו|וגם\b|אז\b|ואם\b|and\b|also\b|so\b|then\b|but\b|what about\b|how about\b|et\b|alors\b|mais\b|и\b|а\b|ну\b|و|ماذا عن\b)", re.I)
 _FOLLOW_REF = re.compile(r"(?<![א-ת])(?:שם|זה|זאת|זו|היא|הוא|הם|הן|אותו|אותה|אליו|אליה|אליהם|אליהן|בו|בה|בהם|בהן|שלו|שלה|שלהם|עליו|עליה|עליהם|ממנו|ממנה)(?![א-ת])|\b(?:it|its|that|this|there|them|they|those|these|il|elle|ils|elles|ça|cela|y|там|это|его|её|их|هذا|هناك)\b", re.I)
+
+
+# A question that cannot be understood without the conversation: a question word alone ("why", "how", "למה", "ואיך"), a request to go on ("explain", "more", "תרחיב"), a very short
+# question, or one that points back ("it", "that", "זה"). (Found by testing: after "what is your name" -> "Uri", the student asked "למה" and got "למה מה אחי?": the model did not
+# read the question as being about the answer it had just given.)
+_Q_WORD = r"(?:למה|מדוע|איך|איפה|מתי|כמה|מי|מה|איזה|איזו|why|how|when|where|who|what|which|pourquoi|comment|quand|où|qui|quoi|почему|как|когда|где|кто|что|لماذا|كيف|متى|أين|من|ماذا)"
+_Q_WORD_ONLY = re.compile(r"^(?:ו|אז |and |so )?" + _Q_WORD + r"(?: זה| זאת| לא| אז| בעצם| ככה| כך| כן| (?:it|so|not|then))?[\s?!.…]*$", re.I)
+_CONTINUE = re.compile(r"^(?:תסביר|תרחיב|תפרט|תפרט יותר|עוד|ועוד|המשך|תמשיך|explain|more|continue|go on|elaborate|details|expliquez?|plus|encore|продолжай|ещё|подробнее)(?:[\s?!.,…].{0,24})?$", re.I)
+
+
+def needs_context(question: str) -> bool:
+    """True when the question is not a whole question by itself: it is read together with the last messages."""
+    head = " ".join(str(question or "").split("\n\n[")[0].split())
+    if not head:
+        return False
+    n = len(head.split())
+    return bool(_Q_WORD_ONLY.match(head) or _CONTINUE.match(head) or n <= 2 or _FOLLOW_START.search(head) or (n <= 9 and _FOLLOW_REF.search(head)))
+
+
+def followup_note(question: str, recent_messages) -> str:
+    """For such a question: a line right next to it that names the last answer and the last question it is about, so the model answers about them instead of asking what was meant."""
+    if not recent_messages or not needs_context(question):
+        return ""
+    last_bot = next((m for m in reversed(recent_messages) if m.get("role") != "user"), None)
+    last_user = next((m for m in reversed(recent_messages) if m.get("role") == "user"), None)
+    if not last_bot and not last_user:
+        return ""
+    clip = lambda t, n: " ".join(str(t or "").split())[:n]
+    parts = []
+    if last_user:
+        parts.append("השאלה הקודמת של הסטודנט: \"" + clip(str(last_user.get("content") or "").split("\n\n[")[0], 160) + "\"")
+    if last_bot:
+        parts.append("התשובה האחרונה שלך: \"" + clip(_history_text(last_bot.get("content")), 320) + "\"")
+    return ("\n[השאלה הנוכחית קצרה ותלויה בשיחה. אם אי אפשר להבין אותה בפני עצמה, היא המשך ישיר לשיחה: " + "; ".join(parts) + ". "
+            "פרש אותה לפי זה (למשל \"למה\" = למה זו התשובה או למה זה כך; \"ואיך\" = איך עושים את מה שדובר; \"תסביר\" = תסביר את התשובה האחרונה) וענה ישירות, "
+            "בלי לשאול מה הוא התכוון ובלי להתעלם מהשיחה. אם דווקא כן עומדת בפני עצמה, ענה עליה כרגיל.]")
 
 
 JOKES_CATEGORY = "בדיחות והומור"

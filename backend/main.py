@@ -1338,7 +1338,7 @@ async def _stream_chat_response(
 
         route = personal_route(question, bool(moodle_token and moodle_user_id))
         import langmsg
-        from rag_engine import _is_smalltalk, _KB_MARKERS, split_topics, contextual_query, merge_chunk_lists, shuffle_jokes
+        from rag_engine import _is_smalltalk, _KB_MARKERS, split_topics, contextual_query, merge_chunk_lists, shuffle_jokes, _Q_WORD_ONLY
         head = question.split("\n\n[")[0]
         # Only a plainly college-information question is searched up front (the answer needs it anyway). Everything else goes STRAIGHT to the model, which
         # decides: it can call search_college_info, the Moodle tools, or answer at once. (A greeting or a Moodle question never waits for a search.)
@@ -1347,7 +1347,7 @@ async def _stream_chat_response(
         # front; the markers only matter now for splitting several topics.)
         # (found by testing: the single word "Tuition?" was answered "I have no information" without any search - the markers are Hebrew, and one word is not two words.
         #  A one-word question of 4+ letters is a topic too, so it is searched up front like any other.)
-        inline_kb = (not _is_smalltalk(question)) and (not route["skip_kb"]) and (bool(_KB_MARKERS.search(head)) or len(head.split()) >= 2 or len(re.sub(r"[\W_]+", "", head)) >= 4)
+        inline_kb = (not _is_smalltalk(question)) and (not route["skip_kb"]) and (bool(_KB_MARKERS.search(head)) or len(head.split()) >= 2 or len(re.sub(r"[\W_]+", "", head)) >= 4 or bool(_Q_WORD_ONLY.match(head)))
         use_tool = not _is_smalltalk(question)              # the search tool is always there: the model can look up whatever the material fetched up front does not cover
         if emit_status and inline_kb:
             yield status_event(s="kb")

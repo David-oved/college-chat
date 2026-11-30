@@ -89,6 +89,18 @@ for w in ["היי", "תודה רבה", "thanks a lot", "Hello!", "merci beaucoup
 for w in ["מה שעות הספרייה", "thanks for the library hours, but when does it close", "спасибо, а где парковка", "Hello, how do I register?"]:
     check("not smalltalk: " + w, not r._is_smalltalk(w))
 
+# a question that cannot be understood without the conversation is read together with the last messages
+for w in ["למה", "ולמה?", "איך", "אז למה", "למה זה", "תסביר", "תרחיב קצת", "עוד", "why?", "how", "ומה עם ההרשמה", "מה זה אומר", "איפה זה", "pourquoi", "почему"]:
+    check("needs context: " + w, r.needs_context(w), w)
+for w in ["מה שעות הספרייה", "איך נרשמים לקורס מבוא", "כמה עולה שכר לימוד", "when does the semester start", "מה ההבדל בין מדעי המחשב להנדסת תוכנה"]:
+    check("stands alone: " + w, not r.needs_context(w), w)
+hist = [{"role": "user", "content": "מה השם שלך"}, {"role": "assistant", "content": "קוראים לי אורי."}]
+nt = r.followup_note("למה", hist)
+check("follow-up note names the last question and the last answer", "מה השם שלך" in nt and "קוראים לי אורי" in nt and "בלי לשאול מה הוא התכוון" in nt, nt)
+check("no note for a whole question", r.followup_note("מה שעות הספרייה", hist) == "")
+check("no note without a conversation", r.followup_note("למה", []) == "")
+check("the user turn carries the note next to the question", "קוראים לי אורי" in r._build_chat_user_turn("למה", [], "", None, "", hist).split("שאלת הסטודנט (הנוכחית)")[1])
+
 # the bot's own name as a vocative is smalltalk, not a question about a person named Uri
 for w in ["ממצב אורי", "מה המצב אורי", "מה נשמע אורי", "היי אורי", "אורי", "שלום אורי!", "hi Uri", "how are you Uri", "what's up", "ça va Uri ?", "מה קורה אחי", "מה המצב כפרה"]:
     check("smalltalk with the bot's name: " + w, r._is_smalltalk(w))
