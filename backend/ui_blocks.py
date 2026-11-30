@@ -45,6 +45,7 @@ STYLES = {
     "buttons": ("quick",),
     "hero": ("gradient", "soft"),
     "routes": ("badges", "pills"),
+    "joke": ("reveal", "stage", "laugh", "knock", "rofl"),
 }
 ITEM_KINDS = {"deadlines": "d", "grades": "g", "courses": "c"}
 TONES = ("info", "warn", "success", "tip", "danger")
@@ -56,7 +57,7 @@ ACTION_KINDS = ("email", "phone", "whatsapp", "link", "address", "text")
 
 _MAX_ITEMS = {"contact": 6, "hours": 16, "steps": 10, "facts": 10, "highlight": 4, "list": 12, "links": 8, "timeline": 10, "price": 8,
               "summary": 8, "tags": 14, "checklist": 12, "accordion": 8, "tabs": 5, "compare": 8, "table": 12, "quote": 1,
-              "stats": 4, "progress": 8, "buttons": 4, "hero": 3, "routes": 10}
+              "stats": 4, "progress": 8, "buttons": 4, "hero": 3, "routes": 10, "joke": 8}
 
 UI_ADDENDUM = """
 
@@ -109,6 +110,7 @@ UI_ADDENDUM = """
 - heading: כותרת מקטע: title, text=כותרת משנה. style plain / accent / centered. tags: תגיות קצרות: items {label}.
 - hero: פתיחה בולטת ומרשימה לתשובה (כרטיס צבעוני מלא עם אייקון גדול). title=הנושא, subtitle=שורת משנה, text=פרט קצר, icon, color, items עד 3 מספרים מרכזיים {value, label} (למשל "8,100 ש"ח" / "מחיר לשנה"). style gradient (ברירת מחדל, בולט מאוד) / soft (עדין). מתאים לשאלה על מקום, שירות, מסלול או נושא שיש לו שם ומספר מפתח. בלוק אחד, בראש התשובה.
 - routes: קווים, אפשרויות או נתיבים עם תג צבעוני גדול לכל שורה: items {label=התג (מספר קו, "א'", "1"), title, detail?}. style badges / pills. מתאים לקווי אוטובוס (label="6", title="מגבעת שאול", detail="לרדת בתחנת שח"ל/הלר"), לקמפוסים, למסלולי לימוד, לשלבים ממוספרים צבעוניים.
+- joke: בדיחה, תמיד בבלוק הזה ולא בטקסט ולא ב-callout. title=הפתיח (שורת ההקדמה או השאלה), text=הפאנץ' (קצר), color. אורי עצמו צוחק בכרטיס, והסגנון נבחר לפי הבדיחה: reveal (בדיחת שאלה ותשובה: תופים והפאנץ' נחשף), stage (במה עם זרקור, לבדיחה קצרה וחדה או בדיחת סטודנטים/מתכנתים), laugh (בדיחה קלילה וקצרה, אורי מתפקע ממנה), knock (בדיחת שיחה או דפיקות בדלת: items=השורות לפי הסדר, label=מי אומר, text=השורה; האחרונה היא הפאנץ'), rofl (בדיחה אבסורדית או קצרה מאוד, אורי מתגלגל על הרצפה). בלי אימוג'י. בלוק אחד לבדיחה ואחריו כלום.
 - stats (מספרים), progress (פסי אחוזים 0-100), buttons (כפתורי המשך ששולחים הודעה בשם הסטודנט; items {label, value?}), steps עם items {label} פשוט.
 לכל בלוק אפשר: color (blue/green/orange/red/purple/teal/pink/gray), icon (phone/mail/clock/pin/book/money/warning/info/user/calendar/file/link/key/shield/heart/star/school/tool/chat/check/bolt/globe/id/food/home/bus/wifi/print/lock/bell/gift/flag), anim (fade/rise/pop/slide/glow - כניסה מונפשת, none לבלי), title.
 עיצוב: בחר צבע לפי משמעות (אדום לאזהרה, ירוק להצלחה, כתום לתשלום/דחיפות, כחול למידע, סגול לטיפ) ושלב בלוקים: למשל banner קצר, ואחריו contact, ואחריו steps. מהירות: אם צריך כמה כלים - קרא להם כולם באותו צעד במקביל. אל תשתמש בשם של אדם או במספר שלא מופיעים בחומר.
@@ -205,7 +207,7 @@ UI_TOOLS = [{"functionDeclarations": [{
                 "items": {
                     "type": "OBJECT",
                     "properties": {
-                        "type": {"type": "STRING", "description": "deadlines grades courses contact hours steps facts highlight price callout banner list checklist accordion tabs compare table links timeline location quote summary heading tags stats progress buttons hero routes"},
+                        "type": {"type": "STRING", "description": "deadlines grades courses contact hours steps facts highlight price callout banner list checklist accordion tabs compare table links timeline location quote summary heading tags stats progress buttons hero routes joke"},
                         "style": {"type": "STRING", "description": "סגנון לפי סוג הבלוק (ראה הנחיות)"},
                         "title": {"type": "STRING", "description": "כותרת (או שם איש קשר)"},
                         "subtitle": {"type": "STRING", "description": "כותרת משנה (או תפקיד)"},
@@ -443,9 +445,9 @@ def _resolve_blocks(blocks: Any, items: Dict[str, Dict[str, Any]], allowed: str 
         if not isinstance(b, dict):
             continue
         kind = _s(b.get("type"), 14).lower()
-        title = _s(b.get("title"), 70)
+        title = _s(b.get("title"), 240 if kind == "joke" else 70)
         sub = _s(b.get("subtitle"), 90)
-        if kind not in ("callout", "banner", "quote"):
+        if kind not in ("callout", "banner", "quote", "joke"):
             title, sub = _fit_title(title, sub)
         text = _s(b.get("text"), 360)
         raw_items = [x for x in (b.get("items") or []) if isinstance(x, dict)]
@@ -636,6 +638,15 @@ def _resolve_blocks(blocks: Any, items: Dict[str, Dict[str, Any]], allowed: str 
                 continue
             if rows:
                 out.append({**base, "col": cols, "it": rows})
+        # ---------------- a joke: the setup (title), the punchline (text) and, for a dialogue joke, the lines in order (who says it + the line)
+        elif kind == "joke":
+            lines = [{"w": _s(x.get("label") or x.get("title"), 20), "l": _s(x.get("text") or x.get("detail") or x.get("value"), 150)}
+                     for x in raw_items if _s(x.get("text") or x.get("detail") or x.get("value"), 150)]
+            if base["s"] == "knock" and len(lines) < 2:
+                base = {**base, "s": "reveal"}                         # no dialogue was given: a normal setup and punchline
+                lines = []
+            if (title and text) or len(lines) >= 2:
+                out.append({**base, "tx": text, **({"it": lines} if lines else {})})
         # ---------------- location / quote / callout / banner / heading
         elif kind == "location":
             if text:
@@ -671,7 +682,7 @@ def _resolve_blocks(blocks: Any, items: Dict[str, Dict[str, Any]], allowed: str 
         missing = [k for k in asked_k if k and k in STYLES and k not in shown_k and k not in ITEM_KINDS and converted.get(k) not in shown_k
                    and k not in prompt_store.disabled_kinds() and not any(k in p for p in problems)]
         need = {"location": "text = הכתובת", "contact": "פעולות (טלפון/מייל) שמופיעים בחומר, או text", "routes": "items עם label ו-title", "hours": "items עם days ו-time",
-                "links": "url מהחומר", "table": "columns ו-items עם cells", "compare": "columns ו-items עם cells", "facts": "label ו-value לכל שורה", "price": "label ו-value לכל שורה"}
+                "links": "url מהחומר", "joke": "title (הפתיח) ו-text (הפאנץ') או items עם שורות השיחה", "table": "columns ו-items עם cells", "compare": "columns ו-items עם cells", "facts": "label ו-value לכל שורה", "price": "label ו-value לכל שורה"}
         if missing:
             problems.append("הבלוקים הבאים לא הוצגו כי היו ריקים או לא תקינים: " + ", ".join(k + (f" (חסר: {need[k]})" if k in need else "") for k in missing) + ".")
         if out and all(x.get("k") in ("buttons", "heading") for x in out):

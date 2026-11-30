@@ -125,5 +125,20 @@ for _ in range(2000):
         errors += 1
 check("fuzz: 2000 malformed inputs, no crash", errors == 0, str(errors))
 
+# jokes: a setup and a punchline, or a dialogue; the style falls back, nothing empty is shown
+k, out, _ = kinds([{"type": "joke", "style": "stage", "title": "מה אומר מתכנת כשהקוד לא עובד?", "text": "אצלי זה עובד.", "color": "pink"}])
+check("joke: setup and punchline", k == ["joke"] and out[0]["s"] == "stage" and out[0]["ti"].startswith("מה אומר") and out[0]["tx"] == "אצלי זה עובד." and out[0]["co"] == "pink", out)
+k, out, _ = kinds([{"type": "joke", "style": "knock", "items": [{"label": "א", "text": "למדתי כל הלילה."}, {"label": "ב", "text": "וכמה זכרת?"}, {"label": "א", "text": "את הלילה."}]}])
+check("joke: a dialogue keeps its lines in order with who says them", k == ["joke"] and [x["l"] for x in out[0]["it"]] == ["למדתי כל הלילה.", "וכמה זכרת?", "את הלילה."] and out[0]["it"][1]["w"] == "ב", out)
+k, out, _ = kinds([{"type": "joke", "style": "knock", "title": "שאלה?", "text": "תשובה"}])
+check("joke: a dialogue style without lines becomes a normal joke", k == ["joke"] and out[0]["s"] == "reveal", out)
+k, out, _ = kinds([{"type": "joke", "style": "nonsense", "title": "ש?", "text": "ת"}])
+check("joke: an unknown style falls back to the first", out and out[0]["s"] == "reveal", out)
+k, out, msg = kinds([{"type": "joke", "title": "רק פתיח"}])
+check("joke: no punchline is not shown, and the model is told what is missing", k == [] and "joke" in msg, msg)
+k, out, _ = kinds([{"type": "joke", "style": "laugh", "title": "ש" * 300, "text": "ת" * 400}])
+check("joke: a long setup is cut at a word, not at the title length", out and 150 < len(out[0]["ti"]) <= 240 and len(out[0]["tx"]) <= 360, out and len(out[0]["ti"]))
+check("joke: every style is in the catalog sample", all(any(s["sample"].get("style") == st for s in next(c for c in __import__("ui_catalog").CATALOG if c["kind"] == "joke")["samples"]) for st in u.STYLES["joke"]))
+
 print("\n" + ("ALL PASSED" if not fails else "FAILED: " + ", ".join(fails)))
 sys.exit(1 if fails else 0)
