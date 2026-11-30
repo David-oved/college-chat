@@ -833,6 +833,7 @@ async def _stream_chat_inner(
     )
 
     allowed_parts = [user_turn_text]            # everything the model was given: contacts in a UI block must appear in this material or in a tool result
+    _cd()["banter"] = is_banter(question, recent_messages)      # banter is answered in text: no cards are shown for it (the model and the iron rule are both held back)
     _cd()["allowed"] = allowed_parts            # the iron-rule guard (stream_chat_with_tools) validates its own cards against the same material
 
     async def final_answer(contents):
@@ -906,6 +907,8 @@ async def _stream_chat_inner(
             name, args = fc.get("name", ""), fc.get("args") or {}
             if name in MEMORY_TOOL_NAMES and user_id:
                 return await run_memory_tool(name, args, user_id, memories)
+            if name == "show_ui" and _cd().get("banter"):
+                return "לא הוצג כלום: זו שיחת חולין או שאלה אישית ולא מציגים לה כרטיסים. ענה עכשיו בטקסט רגיל של עד שלוש שורות, חם ובהומור קל, בלי כרטיסים ובלי פרטי קשר."
             if name == "show_ui":
                 blocks, msg = resolve_blocks(args.get("blocks"), _cd().get("items", {}), "\n".join(allowed_parts))
                 # a Moodle block whose ids were wrong is not "shown successfully": the model is told which ids exist and tries again in the same turn
@@ -1082,6 +1085,8 @@ _BANTER = re.compile(r"קראש|מחשק|מאוהב|מתאהב|להתחיל אי
 def is_banter(question: str, recent_messages=None) -> bool:
     """A teasing/personal question, or a short pointing-back one ("how do I start up with him?") right after one."""
     head = str(question or "").split("\n\n[")[0]
+    if wants_joke(head):
+        return False                                                      # "tell me a joke about bachelors" is a joke request
     if _BANTER.search(head):
         return True
     if recent_messages and needs_context(head) or (recent_messages and re.search(r"\b(?:איתו|איתה|עליו|עליה|אליו|אליה|אותו|אותה)\b", head)):
@@ -1405,7 +1410,7 @@ async def _stream_chat_guarded(*args, **kwargs) -> AsyncGenerator[str, None]:
             yield langmsg.msg("no_cards", question)
         return
     # THE IRON RULE: a long or complex answer is never left as text. If the model wrote one anyway, it is converted to visual cards here.
-    if kwargs.get("emit_status") and _needs_visual(text):
+    if kwargs.get("emit_status") and not _cd().get("banter") and _needs_visual(text):
         question = args[0] if args else kwargs.get("question", "")
         api_key = args[2] if len(args) > 2 else kwargs.get("api_key", "")
         quick = re.findall(r"\[\[quick\|[^\]\n]*\]\]", text)
