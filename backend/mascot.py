@@ -49,7 +49,7 @@ DEFAULT: Dict[str, Any] = {
     "body": "#ffffff", "spark": True, "tag": "AI",
     "outfit": {"hat": "", "face": "", "neck": ""},
     "themes": [],
-    "intro": {"enabled": True, "mode": "fixed", "fixed": DEFAULT_INTRO_ID, "pool": [], "bg": "", "min": 1.6, "text": DEFAULT_TEXT},
+    "intro": {"enabled": True, "mode": "fixed", "fixed": DEFAULT_INTRO_ID, "pool": [], "bg": "", "min": 1.35, "text": DEFAULT_TEXT},
 }
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _MD = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
