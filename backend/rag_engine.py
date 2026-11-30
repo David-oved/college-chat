@@ -1090,8 +1090,10 @@ def is_banter(question: str, recent_messages=None) -> bool:
     if _BANTER.search(head):
         return True
     if recent_messages and needs_context(head) or (recent_messages and re.search(r"\b(?:איתו|איתה|עליו|עליה|אליו|אליה|אותו|אותה)\b", head)):
+        if last_bot_told_joke(recent_messages):
+            return False                                                  # "another one" after a joke is a joke request
         last_user = next((m for m in reversed(recent_messages) if m.get("role") == "user"), None)
-        return bool(last_user and _BANTER.search(str(last_user.get("content") or "").split("\n\n[")[0]))
+        return bool(last_user and not wants_joke(str(last_user.get("content") or "")) and _BANTER.search(str(last_user.get("content") or "").split("\n\n[")[0]))
     return False
 
 

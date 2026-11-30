@@ -108,6 +108,8 @@ _bh = [{"role": "user", "content": "יש לי קראש על דוד"}, {"role": "
 check("banter: a pointing-back question after banter", r.is_banter("איך להתחיל איתו בשיעור?", _bh))
 check("banter: a pointing-back question without banter before it is not", not r.is_banter("איפה אפשר למצוא אותו", [{"role": "user", "content": "מה שעות הספרייה"}]))
 check("banter: a joke request about it is a joke request", not r.is_banter("ספר לי בדיחה על רווקים"))
+_jh = [{"role": "user", "content": "ספר בדיחה על רווקים"}, {"role": "assistant", "content": "[[ui:" + _blk + "]]"}]
+check("banter: another one after a joke about bachelors is not banter", not r.is_banter("עוד אחת", _jh))
 check("banter note names no cards and no contact details", "בלי show_ui" in r.banter_note("יש לי קראש על דוד") and r.banter_note("מה שעות הספרייה") == "")
 check("the user turn carries the banter note", "בלי show_ui" in r._build_chat_user_turn("יש לי קראש על דוד", [], "", None, "", []).split("שאלת הסטודנט (הנוכחית)")[1])
 
