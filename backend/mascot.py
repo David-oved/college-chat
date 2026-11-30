@@ -4,9 +4,9 @@ no jumping or movements any more, only what a serious app needs -
   * the face: its colour, the small star, the small tag next to it;
   * what he wears by default, and THEMES: a period of the year (winter, summer, exams, a holiday) with its own outfit, face colour, opening animation and opening line;
   * the OPENING ANIMATION of the chat: how the face arrives (entry), what it does (face), what floats around it (ambient), the background, how long it stays, and the line of text.
-    The three parts combine freely (10 x 9 x 11 = 990 animations); ready-made names are only shortcuts to a combination. An animation is the id "entry-face-ambient".
+    There is ONE animation for now (the classic one); the three parts (entry, face, ambient) stay as the structure for adding more later. An animation is the id "entry-face-ambient".
 The admin changes everything here in the admin app, the app fetches it (small, public, never cached), and nothing needs an app update: the app already knows every entry, face and
-ambient listed below. A NEW entry, face or ambient is the one thing that needs an app update, so this list is generous.
+ambient listed below. A NEW entry, face or ambient is the one thing that needs an app update (its drawing in chat.js).
 """
 import re
 from typing import Any, Dict, List
@@ -20,36 +20,17 @@ SLOTS: Dict[str, List[str]] = {
 }
 ITEM_LABELS = {"gradcap": "כובע בוגרים", "partyhat": "כובע חגיגי", "bow": "פפיון", "headphones": "אוזניות", "glasses": "משקפיים", "sunglasses": "משקפי שמש", "scarf": "צעיף"}
 
+# The opening animation is ONE animation for now: the classic one (the circle grows out of the button, the face pops in with a glow, winks, the chat opens).
+# The structure stays "entry-face-ambient" so that more can be added later (a new entry, face or ambient is one line here and its drawing in chat.js).
 # how the face ARRIVES in the opening animation
-ENTRIES: Dict[str, str] = {
-    "pop": "קפיצת כניסה", "spin": "סיבוב", "drop": "נפילה ונחיתה", "slide": "החלקה מלמטה", "flip": "היפוך",
-    "zoom": "התקרבות מטושטשת", "stretch": "מתיחה ומעיכה", "swing": "נדנוד", "rise": "עלייה מתוך הברק", "shake": "רעידה",
-}
+ENTRIES: Dict[str, str] = {"pop": "קפיצת כניסה"}
 # what the face DOES once it is there
-FACES: Dict[str, str] = {
-    "wink": "קריצה", "winkl": "קריצה שמאלית", "double": "קריצה כפולה", "smile": "חיוך רחב", "wow": "הפתעה",
-    "think": "מחשבה", "nod": "הנהון", "sleepy": "מתעורר", "love": "עיניים אוהבות",
-}
+FACES: Dict[str, str] = {"wink": "קריצה"}
 # what floats around it
-AMBIENTS: Dict[str, str] = {
-    "none": "בלי כלום", "sparkle": "ניצנוצים", "rings": "גלים", "orbit": "כוכבי לכת", "confetti": "קונפטי", "stars": "כוכבים",
-    "snow": "שלג", "leaves": "עלים", "hearts": "לבבות", "bubbles": "בועות", "rays": "קרניים",
-}
+AMBIENTS: Dict[str, str] = {"none": "בלי כלום"}
 # ready-made names for a combination (id = entry-face-ambient)
-PRESETS: List[List[str]] = [
-    ["pop-wink-sparkle", "קריצה קלאסית"], ["spin-wink-sparkle", "קריצה בסיבוב"], ["drop-wink-rings", "נחיתה וקריצה"], ["slide-wink-none", "החלקה וקריצה"],
-    ["flip-wink-stars", "היפוך וקריצה"], ["pop-double-sparkle", "קריצה כפולה"], ["pop-winkl-sparkle", "קורץ לשמאל"], ["pop-wink-confetti", "קריצה בקונפטי"],
-    ["rise-wink-hearts", "קריצה עם לבבות"], ["pop-smile-sparkle", "חיוך רחב"], ["rise-smile-snow", "חיוך ושלג"], ["rise-wink-snow", "חורף: קריצה בשלג"],
-    ["swing-wink-leaves", "סתיו: קריצה בעלים"], ["slide-wink-bubbles", "קיץ: בועות"], ["zoom-smile-rays", "קיץ: שמש"], ["pop-wink-stars", "מבחנים: בהצלחה"],
-    ["zoom-think-orbit", "מבחנים: ריכוז"], ["shake-wow-sparkle", "הפתעה"], ["drop-wow-confetti", "הפתעה בקונפטי"], ["slide-think-none", "חושב ומחייך"],
-    ["rise-sleepy-rings", "מתעורר"], ["pop-nod-none", "הנהון נעים"], ["pop-love-hearts", "אוהב"], ["drop-wow-rings", "נפילה והפתעה"],
-    ["stretch-wink-sparkle", "מתיחה עליזה"], ["stretch-smile-bubbles", "מתיחה וחיוך"], ["swing-smile-rings", "נדנוד שקט"], ["swing-wink-stars", "נדנוד וקריצה"],
-    ["zoom-wink-rays", "זום וקריצה"], ["zoom-smile-confetti", "זום חגיגי"], ["shake-wink-none", "רעידה וקריצה"], ["flip-smile-confetti", "היפוך חגיגי"],
-    ["flip-think-orbit", "היפוך וחשיבה"], ["rise-sleepy-stars", "ירח וכוכבים"], ["pop-smile-rays", "קרניים"], ["rise-wink-bubbles", "בועות וקריצה"],
-    ["drop-wow-hearts", "לבבות בהפתעה"], ["rise-double-snow", "שלג וקריצה כפולה"], ["swing-nod-leaves", "עלים והנהון"], ["pop-smile-none", "מינימלי"],
-    ["zoom-wink-none", "קורץ מהחושך"], ["pop-smile-rings", "גלים וחיוך"],
-]
-DEFAULT_INTRO_ID = "pop-wink-sparkle"
+PRESETS: List[List[str]] = [["pop-wink-none", "הפתיחה הקלאסית: קריצה"]]
+DEFAULT_INTRO_ID = "pop-wink-none"
 LANGS = ("he", "en", "fr")
 ALL_ITEMS = [i for items in SLOTS.values() for i in items]
 
@@ -57,10 +38,10 @@ DEFAULT_TEXT: Dict[str, List[str]] = {"he": [], "en": [], "fr": []}
 
 # themes the admin can add with one click (the admin edits everything afterwards)
 THEME_TEMPLATES: List[Dict[str, Any]] = [
-    {"label": "חורף", "from": "12-01", "to": "02-28", "body": "#dbeeff", "outfit": {"hat": "", "face": "", "neck": "scarf"}, "intro": "rise-wink-snow", "text": {"he": ["חורף נעים, במה אפשר לעזור?"], "en": ["Cosy winter, how can I help?"], "fr": ["Bel hiver, comment puis-je aider ?"]}},
-    {"label": "קיץ", "from": "06-15", "to": "08-31", "body": "#fff4c2", "outfit": {"hat": "", "face": "sunglasses", "neck": ""}, "intro": "zoom-smile-rays", "text": {"he": ["קיץ טוב, במה אפשר לעזור?"], "en": ["Happy summer, how can I help?"], "fr": ["Bon été, comment puis-je aider ?"]}},
-    {"label": "תקופת מבחנים", "from": "01-10", "to": "02-15", "body": "", "outfit": {"hat": "gradcap", "face": "glasses", "neck": ""}, "intro": "pop-wink-stars", "text": {"he": ["בהצלחה במבחנים!"], "en": ["Good luck with your exams!"], "fr": ["Bonne chance pour les examens !"]}},
-    {"label": "חגים", "from": "09-01", "to": "10-31", "body": "#ffe3d1", "outfit": {"hat": "partyhat", "face": "", "neck": ""}, "intro": "swing-wink-leaves", "text": {"he": ["חג שמח!"], "en": ["Happy holidays!"], "fr": ["Joyeuses fêtes !"]}},
+    {"label": "חורף", "from": "12-01", "to": "02-28", "body": "#dbeeff", "outfit": {"hat": "", "face": "", "neck": "scarf"}, "intro": "pop-wink-none", "text": {"he": ["חורף נעים, במה אפשר לעזור?"], "en": ["Cosy winter, how can I help?"], "fr": ["Bel hiver, comment puis-je aider ?"]}},
+    {"label": "קיץ", "from": "06-15", "to": "08-31", "body": "#fff4c2", "outfit": {"hat": "", "face": "sunglasses", "neck": ""}, "intro": "pop-wink-none", "text": {"he": ["קיץ טוב, במה אפשר לעזור?"], "en": ["Happy summer, how can I help?"], "fr": ["Bon été, comment puis-je aider ?"]}},
+    {"label": "תקופת מבחנים", "from": "01-10", "to": "02-15", "body": "", "outfit": {"hat": "gradcap", "face": "glasses", "neck": ""}, "intro": "pop-wink-none", "text": {"he": ["בהצלחה במבחנים!"], "en": ["Good luck with your exams!"], "fr": ["Bonne chance pour les examens !"]}},
+    {"label": "חגים", "from": "09-01", "to": "10-31", "body": "#ffe3d1", "outfit": {"hat": "partyhat", "face": "", "neck": ""}, "intro": "pop-wink-none", "text": {"he": ["חג שמח!"], "en": ["Happy holidays!"], "fr": ["Joyeuses fêtes !"]}},
 ]
 
 DEFAULT: Dict[str, Any] = {
