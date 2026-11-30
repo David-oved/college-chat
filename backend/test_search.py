@@ -99,6 +99,17 @@ _blk = _b64.urlsafe_b64encode(_json.dumps({"b": [{"k": "joke", "s": "laugh", "ti
 check("the last message was a joke card", r.last_bot_told_joke([{"role": "user", "content": "ספר בדיחה"}, {"role": "assistant", "content": "[[ui:" + _blk + "]]"}]))
 check("the last message was not a joke card", not r.last_bot_told_joke([{"role": "assistant", "content": "[[ui:" + _blk + "]]"}, {"role": "user", "content": "תודה"}, {"role": "assistant", "content": "בכיף"}]))
 
+# banter gets a short warm text answer, with no cards
+for w in ["תגיד אבא שלך גנן?", "יש לי קראש על דוד", "מי רווק פה", "do you have a girlfriend", "אתה נשוי?"]:
+    check("banter: " + w, r.is_banter(w), w)
+for w in ["מה שעות הספרייה", "איך נרשמים לקורס", "מי זה דוד", "ספר לי בדיחה", "אני רוצה ליצור קשר עם המזכירות", "תן לי את המייל של דוד"]:
+    check("not banter: " + w, not r.is_banter(w), w)
+_bh = [{"role": "user", "content": "יש לי קראש על דוד"}, {"role": "assistant", "content": "חח"}]
+check("banter: a pointing-back question after banter", r.is_banter("איך להתחיל איתו בשיעור?", _bh))
+check("banter: a pointing-back question without banter before it is not", not r.is_banter("איפה אפשר למצוא אותו", [{"role": "user", "content": "מה שעות הספרייה"}]))
+check("banter note names no cards and no contact details", "בלי show_ui" in r.banter_note("יש לי קראש על דוד") and r.banter_note("מה שעות הספרייה") == "")
+check("the user turn carries the banter note", "בלי show_ui" in r._build_chat_user_turn("יש לי קראש על דוד", [], "", None, "", []).split("שאלת הסטודנט (הנוכחית)")[1])
+
 # a question that cannot be understood without the conversation is read together with the last messages
 for w in ["למה", "ולמה?", "איך", "אז למה", "למה זה", "תסביר", "תרחיב קצת", "עוד", "why?", "how", "ומה עם ההרשמה", "מה זה אומר", "איפה זה", "pourquoi", "почему"]:
     check("needs context: " + w, r.needs_context(w), w)

@@ -572,7 +572,7 @@ def _build_chat_user_turn(
 {context_text}
 =============================
 
-שאלת הסטודנט (הנוכחית): {question}{_answer_language_note(question, ui_lang)}{followup_note(question, recent_messages)}
+שאלת הסטודנט (הנוכחית): {question}{_answer_language_note(question, ui_lang)}{followup_note(question, recent_messages)}{banter_note(question, recent_messages)}
 תשובה (בהתבסס אך ורק על המידע המצורף למעלה, ותוך המשכיות עם השיחה אם רלוונטי):"""
 
 
@@ -1073,6 +1073,29 @@ def followup_note(question: str, recent_messages) -> str:
     return ("\n[השאלה הנוכחית קצרה ותלויה בשיחה. אם אי אפשר להבין אותה בפני עצמה, היא המשך ישיר לשיחה: " + "; ".join(parts) + ". "
             "פרש אותה לפי זה (למשל \"למה\" = למה זו התשובה או למה זה כך; \"ואיך\" = איך עושים את מה שדובר; \"תסביר\" = תסביר את התשובה האחרונה) וענה ישירות, "
             "בלי לשאול מה הוא התכוון ובלי להתעלם מהשיחה. אם דווקא כן עומדת בפני עצמה, ענה עליה כרגיל.]")
+
+
+# Banter: teasing, flirting and personal talk ("I have a crush on him", "is your dad a gardener?"). It is answered in two or three warm lines, without cards or contact details.
+_BANTER = re.compile(r"קראש|מחשק|מאוהב|מתאהב|להתחיל איתו|להתחיל איתה|להתחיל איתם|לפלרטט|מפלרטט|דייט|אוהב אותך|תתחתן|תתחתני|רווק|רווקה|נשוי|נשואה|חבר שלך|חברה שלך|בן זוג|בת זוג|אבא שלך|אמא שלך|גנן|הורים שלך|יש לך חברה|יש לך חבר|תתחיל איתי|סקסי|יפה שלי|מותק|\b(?:crush|flirt|boyfriend|girlfriend|date me|marry me|single)\b", re.I)
+
+
+def is_banter(question: str, recent_messages=None) -> bool:
+    """A teasing/personal question, or a short pointing-back one ("how do I start up with him?") right after one."""
+    head = str(question or "").split("\n\n[")[0]
+    if _BANTER.search(head):
+        return True
+    if recent_messages and needs_context(head) or (recent_messages and re.search(r"\b(?:איתו|איתה|עליו|עליה|אליו|אליה|אותו|אותה)\b", head)):
+        last_user = next((m for m in reversed(recent_messages) if m.get("role") == "user"), None)
+        return bool(last_user and _BANTER.search(str(last_user.get("content") or "").split("\n\n[")[0]))
+    return False
+
+
+def banter_note(question: str, recent_messages=None) -> str:
+    if not is_banter(question, recent_messages):
+        return ""
+    return ("\n[זו שיחת חולין או שאלה אישית/מתחכמת, לא בקשה למידע. ענה בחום ובהומור קל בטקסט רגיל של עד שלוש שורות, כמו חבר חכם שמבין מה נשאל לפי השיחה. "
+            "בלי show_ui ובלי שום כרטיס, בלי בדיחה, בלי אימייל או פרטי קשר. על אנשים אמיתיים אתה יודע רק מה שכתוב במאגר, ואת חיי האהבה, המצב המשפחתי והדעות שלהם אתה לא יודע ולא ממציא; "
+            "אפשר להגיד את זה בצחוק ולהציע בעדינות במה אתה כן יכול לעזור.]")
 
 
 JOKES_CATEGORY = "בדיחות והומור"
