@@ -89,5 +89,11 @@ for w in ["היי", "תודה רבה", "thanks a lot", "Hello!", "merci beaucoup
 for w in ["מה שעות הספרייה", "thanks for the library hours, but when does it close", "спасибо, а где парковка", "Hello, how do I register?"]:
     check("not smalltalk: " + w, not r._is_smalltalk(w))
 
+# the bot's own name as a vocative is smalltalk, not a question about a person named Uri
+for w in ["ממצב אורי", "מה המצב אורי", "מה נשמע אורי", "היי אורי", "אורי", "שלום אורי!", "hi Uri", "how are you Uri", "what's up", "ça va Uri ?", "מה קורה אחי", "מה המצב כפרה"]:
+    check("smalltalk with the bot's name: " + w, r._is_smalltalk(w))
+for w in ["מי זה אורי", "מה אורי עושה בלב", "למה קוראים לך אורי", "who is Uri", "אורי מה שעות הפתיחה של הספרייה"]:
+    check("not smalltalk (a real question): " + w, not r._is_smalltalk(w))
+
 print("\n" + ("ALL PASSED" if not fails else "FAILED: " + ", ".join(fails)))
 sys.exit(1 if fails else 0)

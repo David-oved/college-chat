@@ -1144,12 +1144,21 @@ def personal_route(question: str, connected: bool) -> Dict[str, Any]:
     return {"skip_kb": hit, "tools": tools[:2]}
 
 
-_SMALLTALK = re.compile(r"^(?:היי+|הי|שלום|אהלן|אהלא|בוקר טוב|ערב טוב|צהריים טובים|תודה(?: רבה| לך)?|תודה!+|סבבה|אוקי|אוקיי|אחלה|מעולה|יופי|מצוין|ביי|להתראות|לילה טוב|hi|hello|hey|thanks|thank you|thanks a lot|thank you very much|ok|okay|good morning|good evening|bye|goodbye|merci|merci beaucoup|bonjour|bonsoir|salut|au revoir|привет|здравствуй(?:те)?|спасибо|большое спасибо|спасибо большое|пока|до свидания|добрый день|добрый вечер|доброе утро|مرحبا|مرحباً|أهلا|اهلا|أهلاً|السلام عليكم|شكرا|شكراً|شكرا جزيلا|مع السلامة|صباح الخير|مساء الخير)[\s!.,?]*$", re.I)
+_SMALLTALK = re.compile(r"^(?:היי+|הי|שלום|אהלן|אהלא|בוקר טוב|ערב טוב|צהריים טובים|תודה(?: רבה| לך)?|תודה!+|סבבה|אוקי|אוקיי|אחלה|מעולה|יופי|מצוין|ביי|להתראות|לילה טוב|hi|hello|hey|thanks|thank you|thanks a lot|thank you very much|ok|okay|good morning|good evening|bye|goodbye|merci|merci beaucoup|bonjour|bonsoir|salut|au revoir|привет|здравствуй(?:те)?|спасибо|большое спасибо|спасибо большое|пока|до свидания|добрый день|добрый вечер|доброе утро|مرحبا|مرحباً|أهلا|اهلا|أهلاً|السلام عليكم|شكرا|شكراً|شكرا جزيلا|مع السلامة|ממצב|מה(?: ה)?מצב|מה נשמע|מה קורה|מה העניינים|מה עניינים|מה שלומך|מה איתך|מה חדש|איך אתה|איך הולך|הכל טוב|הכול טוב|מה המצב|how are you|how are you doing|how's it going|what's up|whats up|sup|ça va|comment ça va|comment vas-tu|quoi de neuf|как дела|что нового|صباح الخير|مساء الخير)(?: אחי| אחשלי| כפרה| גבר| אחי שלי)?[\s!.,?]*$", re.I)
+
+
+_BOT_NAME = re.compile(r"(?:^|(?<=[\s,!.?]))(?:אוריי|אורי|uri|ori)(?=$|[\s,!.?])", re.I)      # the bot's own name used as a vocative ("hi Uri", "מה המצב אורי")
 
 
 def _is_smalltalk(q: str) -> bool:
     first = str(q or "").split("\n\n[")[0].strip()
-    return len(first) <= 24 and bool(_SMALLTALK.match(first))
+    if len(first) > 30:
+        return False
+    if _SMALLTALK.match(first) and len(first) <= 24:
+        return True
+    bare = _BOT_NAME.sub(" ", first).strip(" ,!.?\t")        # calling the bot by its name is not a question about a person named Uri
+    return (not bare and bool(first)) or (len(bare) <= 24 and bool(_SMALLTALK.match(bare)))
+
 
 
 VISUAL_TOKEN = status_event(s="visual")          # tells the client: drop the text so far, the answer is being redrawn as cards (main.py also resets what is saved)
