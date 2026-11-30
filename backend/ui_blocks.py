@@ -9,6 +9,7 @@ import base64
 import html
 import json
 import re
+import zlib
 from typing import Any, Dict, List, Optional, Tuple
 
 import custom_designs
@@ -110,7 +111,7 @@ UI_ADDENDUM = """
 - heading: כותרת מקטע: title, text=כותרת משנה. style plain / accent / centered. tags: תגיות קצרות: items {label}.
 - hero: פתיחה בולטת ומרשימה לתשובה (כרטיס צבעוני מלא עם אייקון גדול). title=הנושא, subtitle=שורת משנה, text=פרט קצר, icon, color, items עד 3 מספרים מרכזיים {value, label} (למשל "8,100 ש"ח" / "מחיר לשנה"). style gradient (ברירת מחדל, בולט מאוד) / soft (עדין). מתאים לשאלה על מקום, שירות, מסלול או נושא שיש לו שם ומספר מפתח. בלוק אחד, בראש התשובה.
 - routes: קווים, אפשרויות או נתיבים עם תג צבעוני גדול לכל שורה: items {label=התג (מספר קו, "א'", "1"), title, detail?}. style badges / pills. מתאים לקווי אוטובוס (label="6", title="מגבעת שאול", detail="לרדת בתחנת שח"ל/הלר"), לקמפוסים, למסלולי לימוד, לשלבים ממוספרים צבעוניים.
-- joke: בדיחה, תמיד בבלוק הזה ולא בטקסט ולא ב-callout. title=הפתיח (שורת ההקדמה או השאלה), text=הפאנץ' (קצר), color. אורי עצמו צוחק בכרטיס, והסגנון נבחר לפי הבדיחה: reveal (בדיחת שאלה ותשובה: תופים והפאנץ' נחשף), stage (במה עם זרקור, לבדיחה קצרה וחדה או בדיחת סטודנטים/מתכנתים), laugh (בדיחה קלילה וקצרה, אורי מתפקע ממנה), knock (בדיחת שיחה או דפיקות בדלת: items=השורות לפי הסדר, label=מי אומר, text=השורה; האחרונה היא הפאנץ'), rofl (בדיחה אבסורדית או קצרה מאוד, אורי מתגלגל על הרצפה). בלי אימוג'י. בלוק אחד לבדיחה ואחריו כלום.
+- joke: בדיחה, תמיד בבלוק הזה ולא בטקסט ולא ב-callout. title=הפתיח (שורת ההקדמה או השאלה), text=הפאנץ' (קצר), color. אורי עצמו צוחק בכרטיס, והסגנון נבחר לפי הבדיחה: reveal (בדיחת שאלה ותשובה: תופים והפאנץ' נחשף), stage (במה עם זרקור, לבדיחה קצרה וחדה או בדיחת סטודנטים/מתכנתים), laugh (בדיחה קלילה וקצרה, אורי מתפקע ממנה), knock (בדיחת שיחה או דפיקות בדלת: items=השורות לפי הסדר, label=מי אומר, text=השורה; האחרונה היא הפאנץ'), rofl (בדיחה אבסורדית או קצרה מאוד, אורי מתגלגל על הרצפה). אל תבחר תמיד reveal: הסגנון צריך להתאים לבדיחה ולהשתנות בין בדיחות. בלי אימוג'י. בלוק אחד לבדיחה ואחריו כלום.
 - stats (מספרים), progress (פסי אחוזים 0-100), buttons (כפתורי המשך ששולחים הודעה בשם הסטודנט; items {label, value?}), steps עם items {label} פשוט.
 לכל בלוק אפשר: color (blue/green/orange/red/purple/teal/pink/gray), icon (phone/mail/clock/pin/book/money/warning/info/user/calendar/file/link/key/shield/heart/star/school/tool/chat/check/bolt/globe/id/food/home/bus/wifi/print/lock/bell/gift/flag), anim (fade/rise/pop/slide/glow - כניסה מונפשת, none לבלי), title.
 עיצוב: בחר צבע לפי משמעות (אדום לאזהרה, ירוק להצלחה, כתום לתשלום/דחיפות, כחול למידע, סגול לטיפ) ושלב בלוקים: למשל banner קצר, ואחריו contact, ואחריו steps. מהירות: אם צריך כמה כלים - קרא להם כולם באותו צעד במקביל. אל תשתמש בשם של אדם או במספר שלא מופיעים בחומר.
@@ -233,6 +234,17 @@ UI_TOOLS = [{"functionDeclarations": [{
 _AR2HE = str.maketrans("يىكلمنهورتبدسعفصقشجحخطزا", "ייכלמנהורתבדסעפצקשגחכטזא")
 _HEB = re.compile(r"[א-ת]")
 _ARB = re.compile(r"[؀-ۿ]")
+
+
+def _joke_style(setup: str, punch: str) -> str:
+    """A style for a joke whose style was not given: a very short punchline cracks Uri up or rolls him on the floor, a question gets the drums or the stage, the rest the stage or the laugh.
+    Deterministic for the same joke (it is the same card every time it is drawn), different between jokes."""
+    h = zlib.crc32((setup + "|" + punch).encode("utf-8"))
+    if len(punch) <= 26:
+        return ("laugh", "rofl", "stage")[h % 3]
+    if "?" in setup or "?" in punch:
+        return ("reveal", "stage", "reveal", "laugh")[h % 4]
+    return ("stage", "laugh", "rofl")[h % 3]
 
 
 def _s(v: Any, n: int) -> str:
@@ -642,8 +654,11 @@ def _resolve_blocks(blocks: Any, items: Dict[str, Dict[str, Any]], allowed: str 
         elif kind == "joke":
             lines = [{"w": _s(x.get("label") or x.get("title"), 20), "l": _s(x.get("text") or x.get("detail") or x.get("value"), 150)}
                      for x in raw_items if _s(x.get("text") or x.get("detail") or x.get("value"), 150)]
-            if base["s"] == "knock" and len(lines) < 2:
-                base = {**base, "s": "reveal"}                         # no dialogue was given: a normal setup and punchline
+            raw_style = _s(b.get("style"), 12).lower()
+            if len(lines) >= 2:
+                base = {**base, "s": "knock"}                          # lines in order are a dialogue, whatever style was asked
+            elif raw_style not in STYLES["joke"] or base["s"] == "knock":
+                base = {**base, "s": _joke_style(title, text)}         # no style (or a dialogue style without lines): chosen by the joke, so the cards are not all the same
                 lines = []
             if (title and text) or len(lines) >= 2:
                 out.append({**base, "tx": text, **({"it": lines} if lines else {})})

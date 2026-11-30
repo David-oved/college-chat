@@ -131,9 +131,15 @@ check("joke: setup and punchline", k == ["joke"] and out[0]["s"] == "stage" and 
 k, out, _ = kinds([{"type": "joke", "style": "knock", "items": [{"label": "א", "text": "למדתי כל הלילה."}, {"label": "ב", "text": "וכמה זכרת?"}, {"label": "א", "text": "את הלילה."}]}])
 check("joke: a dialogue keeps its lines in order with who says them", k == ["joke"] and [x["l"] for x in out[0]["it"]] == ["למדתי כל הלילה.", "וכמה זכרת?", "את הלילה."] and out[0]["it"][1]["w"] == "ב", out)
 k, out, _ = kinds([{"type": "joke", "style": "knock", "title": "שאלה?", "text": "תשובה"}])
-check("joke: a dialogue style without lines becomes a normal joke", k == ["joke"] and out[0]["s"] == "reveal", out)
+check("joke: a dialogue style without lines becomes a normal joke", k == ["joke"] and out[0]["s"] in ("reveal", "stage", "laugh", "rofl"), out)
+k, out, _ = kinds([{"type": "joke", "style": "reveal", "title": "תפתח את הדלת", "items": [{"label": "א", "text": "נוק נוק"}, {"label": "ב", "text": "מי שם?"}]}])
+check("joke: lines in order are a dialogue, whatever style was asked", out and out[0]["s"] == "knock" and len(out[0]["it"]) == 2, out)
+styles_seen = {kinds([{"type": "joke", "title": "בדיחה מספר %d?" % i, "text": "תשובה מספר %d" % i}])[1][0]["s"] for i in range(40)}
+check("joke: without a style the cards are not all the same", len(styles_seen) >= 3 and "knock" not in styles_seen, styles_seen)
+a = kinds([{"type": "joke", "title": "אותה בדיחה?", "text": "אותה תשובה"}])[1][0]["s"]
+check("joke: the same joke always gets the same style", a == kinds([{"type": "joke", "title": "אותה בדיחה?", "text": "אותה תשובה"}])[1][0]["s"])
 k, out, _ = kinds([{"type": "joke", "style": "nonsense", "title": "ש?", "text": "ת"}])
-check("joke: an unknown style falls back to the first", out and out[0]["s"] == "reveal", out)
+check("joke: an unknown style is chosen by the joke", out and out[0]["s"] in u.STYLES["joke"] and out[0]["s"] != "knock", out)
 k, out, msg = kinds([{"type": "joke", "title": "רק פתיח"}])
 check("joke: no punchline is not shown, and the model is told what is missing", k == [] and "joke" in msg, msg)
 k, out, _ = kinds([{"type": "joke", "style": "laugh", "title": "ש" * 300, "text": "ת" * 400}])
