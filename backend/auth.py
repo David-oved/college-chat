@@ -1,4 +1,5 @@
 import secrets
+import time
 import hashlib
 import hmac
 from datetime import datetime, timedelta
@@ -6,6 +7,7 @@ from typing import Optional
 from fastapi import Header, HTTPException
 
 SESSION_TTL_HOURS = 12
+_USER_SEEN: dict = {}         # user id -> when it was last found in the database (checked again after ten minutes)
 
 
 def hash_password(password: str) -> str:
@@ -158,4 +160,12 @@ async def require_student(authorization: Optional[str] = Header(None)) -> dict:
     session = student_auth.validate_token(token)
     if not session:
         raise HTTPException(status_code=401, detail="ההתחברות פגה או שאינה תקפה, יש להתחבר מחדש")
+    # A signed token can outlive its account (the user was deleted, or the database was reset). Such a token used to pass here and then crash the first write for it
+    # (a 500 with no CORS header, which the browser reports as "Failed to fetch" = "no connection to the server"). Now it is a 401, and the app signs in again by itself.
+    uid = str(session.get("user_id") or "")
+    if uid and _USER_SEEN.get(uid, 0) < time.time() - 600:
+        from db import db
+        if not await db.user_exists(uid):
+            raise HTTPException(status_code=401, detail="ההתחברות פגה או שאינה תקפה, יש להתחבר מחדש")
+        _USER_SEEN[uid] = time.time()
     return session

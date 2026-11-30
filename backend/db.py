@@ -955,6 +955,15 @@ class Database:
                 new_row = await cur.fetchone()
         return str(new_row["id"])
 
+    async def user_exists(self, user_id: str) -> bool:
+        try:
+            async with _get_pool().connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("select 1 from app_users where id = %s;", (user_id,))
+                    return await cur.fetchone() is not None
+        except Exception:
+            return True                      # a database hiccup must not log everybody out
+
     async def create_conversation(self, user_id: str, title: str = "שיחה חדשה") -> Dict[str, Any]:
         async with _get_pool().connection() as conn:
             async with conn.cursor(row_factory=dict_row) as cur:
