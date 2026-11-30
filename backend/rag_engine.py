@@ -1076,6 +1076,21 @@ def followup_note(question: str, recent_messages) -> str:
 
 
 JOKES_CATEGORY = "בדיחות והומור"
+# Jokes are told ONLY when one was asked for. (Found by testing: with the jokes in the knowledge base the bot answered banter ("is your dad a gardener?", "I have a crush on him, how do I start
+# up with him in class?") with a joke card, because the nearest chunk to a playful question was a joke.)
+_JOKE_Q = re.compile(r"בדיח|חידה|חידות|תצחיק|להצחיק|תצחק|משהו מצחיק|משהו שיצחיק|תעלה לי (?:את )?החיוך|\b(?:joke|jokes|riddle|funny story|make me laugh|blague|blagues|devinette|шутк|анекдот|загадк)|نكتة|نكت", re.I)
+
+
+def wants_joke(question: str) -> bool:
+    return bool(_JOKE_Q.search(str(question or "").split("\n\n[")[0]))
+
+
+def last_bot_told_joke(recent_messages) -> bool:
+    """True when the bot's last message was a joke card ("another one" after it means another joke)."""
+    for m in reversed(recent_messages or []):
+        if m.get("role") != "user":
+            return any(b.get("k") == "joke" for mm in _UI_MARK.finditer(str(m.get("content") or "")) for b in _decode_ui_blocks(mm.group(0)))
+    return False
 _JOKE_LINE = re.compile(r"^\s*\d+[.)]\s+(.*\S)\s*$")
 
 

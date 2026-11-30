@@ -89,6 +89,16 @@ for w in ["היי", "תודה רבה", "thanks a lot", "Hello!", "merci beaucoup
 for w in ["מה שעות הספרייה", "thanks for the library hours, but when does it close", "спасибо, а где парковка", "Hello, how do I register?"]:
     check("not smalltalk: " + w, not r._is_smalltalk(w))
 
+# jokes are told only when one was asked for
+for w in ["ספר לי בדיחה", "תצחיק אותי", "משהו מצחיק", "יש לך חידה?", "תספר בדיחה על מתכנתים", "tell me a joke", "make me laugh", "raconte une blague", "расскажи анекдот"]:
+    check("asks for a joke: " + w, r.wants_joke(w), w)
+for w in ["תגיד אבא שלך גנן?", "יש לי קראש עליו", "איך להתחיל איתו בשיעור", "אתה מצחיק", "מה שעות הספרייה", "למה", "עוד אחת"]:
+    check("does not ask for a joke: " + w, not r.wants_joke(w), w)
+import base64 as _b64, json as _json
+_blk = _b64.urlsafe_b64encode(_json.dumps({"b": [{"k": "joke", "s": "laugh", "ti": "x", "tx": "y"}]}).encode()).decode().rstrip("=")
+check("the last message was a joke card", r.last_bot_told_joke([{"role": "user", "content": "ספר בדיחה"}, {"role": "assistant", "content": "[[ui:" + _blk + "]]"}]))
+check("the last message was not a joke card", not r.last_bot_told_joke([{"role": "assistant", "content": "[[ui:" + _blk + "]]"}, {"role": "user", "content": "תודה"}, {"role": "assistant", "content": "בכיף"}]))
+
 # a question that cannot be understood without the conversation is read together with the last messages
 for w in ["למה", "ולמה?", "איך", "אז למה", "למה זה", "תסביר", "תרחיב קצת", "עוד", "why?", "how", "ומה עם ההרשמה", "מה זה אומר", "איפה זה", "pourquoi", "почему"]:
     check("needs context: " + w, r.needs_context(w), w)
