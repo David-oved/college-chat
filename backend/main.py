@@ -131,6 +131,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After"],          # the app reads how many seconds to wait from a 429
 )
 
 # --- הגבלת קצב פשוטה בזיכרון (חלון נע) - מגינה על Moodle ועל מכסת Gemini מהצפה ---
