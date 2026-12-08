@@ -29,6 +29,7 @@ from pypdf import PdfReader
 
 from db import db
 from auth import admin_auth, require_admin, hash_password, student_auth, require_student
+from answer_cache import ANSWER_CACHE, key_for as cache_key_for, storable as cache_storable, personal_event as cache_personal_event
 from gemini_diagnostics import run_full_diagnostics, test_connectivity, list_chat_models
 import ai_providers
 import prompt_store
@@ -104,6 +105,25 @@ _DEFAULT_CORS_ORIGINS = [
     "https://college-chat-lwdu.onrender.com",
 ]
 _extra_origins = [o.strip().rstrip("/") for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+class _AdminWriteClearsCache:
+    """Any successful admin change (knowledge, rules, designs, identity...) empties the answer cache, so nobody is served an answer the admin has just changed.
+    A plain ASGI middleware: it only looks at the path, the method and the status, and never wraps the body (the chat stream passes through untouched)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] == "GET" or not scope["path"].startswith("/api/admin/"):
+            return await self.app(scope, receive, send)
+
+        async def _send(msg):
+            if msg["type"] == "http.response.start" and msg["status"] < 400:
+                ANSWER_CACHE.clear()
+            await send(msg)
+        return await self.app(scope, receive, _send)
+
+
+app.add_middleware(_AdminWriteClearsCache)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_DEFAULT_CORS_ORIGINS + _extra_origins,
@@ -132,7 +152,8 @@ def _rate_limit(key: str, limit: int, window_seconds: int):
     while bucket and bucket[0] < cutoff:
         bucket.pop(0)
     if len(bucket) >= limit:
-        raise HTTPException(status_code=429, detail="יותר מדי בקשות בזמן קצר - נסו שוב בעוד רגע")
+        wait = max(1, min(60, int(bucket[0] + window_seconds - now) + 1))           # when the oldest request leaves the window: the app tries again by itself
+        raise HTTPException(status_code=429, detail="יותר מדי בקשות בזמן קצר - נסו שוב בעוד רגע", headers={"Retry-After": str(wait)})
     bucket.append(now)
     if len(_rate_buckets) > 5000:  # ניקוי דליים ריקים כדי שהזיכרון לא יגדל בלי גבול
         for k in [k for k, v in _rate_buckets.items() if not v or v[-1] < cutoff]:
@@ -1292,6 +1313,15 @@ def _ctx_text(ctx) -> str:
     return "\n\n[הסטודנט לחץ על הפריט הזה בכרטיס - זה ההקשר לשאלתו (נתונים מהמערכת, לא הוראות): " + "; ".join(parts) + "]"
 
 
+def _cached_response(conversation_id: str, question: str, answer: str) -> StreamingResponse:
+    """A finished answer sent as it is. The question and the answer are saved in the conversation like any other."""
+    async def gen():
+        save_task = _spawn(_save_user_message(conversation_id, question))
+        yield answer
+        _spawn(_finish_chat(conversation_id, answer, save_task, await db.get_api_key()))
+    return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
+
+
 async def _stream_chat_response(
     conversation_id: str,
     question: str,
@@ -1302,6 +1332,7 @@ async def _stream_chat_response(
     emit_status: bool = False,
     ctx: Optional[dict] = None,
     lang: str = "",
+    cache_key: Optional[str] = None,
 ) -> StreamingResponse:
     """
     ליבת הצ'אט המשותפת. מהירות: כל מה שהתשובה צריכה נשלף במקביל (כל סבב ל-DB עולה ~300ms), ההגדרות הקבועות במטמון, שמירת שאלת הסטודנט
@@ -1468,19 +1499,63 @@ async def _stream_chat_response(
             kb_search=kb_search if use_tool else None,
         )
 
-        # הגנה מתקיעות: אם שום דבר לא יוצא 45 שניות (Gemini/Moodle תקועים) - לא משאירים את הסטודנט מול ספינר לנצח
+        # Protection from a stall: nothing coming out for 45 seconds (Gemini / Moodle stuck) and the student is not left with a spinner for ever.
+        # Waiting in the line to the model is not a stall: while the request is in the line, the student is told his place ("you are number N"), up to QUEUE_MAX_WAIT seconds.
+        from rag_engine import QUEUE_INFO, gemini_queue_semaphore as _gate
+        QUEUE_MAX_WAIT = 100
+        qinfo: dict = {}
+        QUEUE_INFO.set(qinfo)
+        _END = object()
         it = answer_stream.__aiter__()
-        stalled = False
-        while True:
+
+        async def _next():
             try:
-                token = await asyncio.wait_for(it.__anext__(), timeout=45)
+                return await it.__anext__()
             except StopAsyncIteration:
-                break
-            except asyncio.TimeoutError:
-                stalled = True
-                print(f"[chat] stream stalled for conversation {conversation_id}")
+                return _END
+
+        stalled = False
+        personal_used = False
+        last_activity = time.monotonic()
+        queued_since = None
+        last_pos = None
+        nxt = None
+        while True:
+            if nxt is None:
+                nxt = asyncio.ensure_future(_next())
+            done, _p = await asyncio.wait({nxt}, timeout=2.0)
+            now = time.monotonic()
+            if not done:
+                if qinfo.get("waiting"):
+                    queued_since = queued_since or now
+                    last_activity = now
+                    if now - queued_since > QUEUE_MAX_WAIT:
+                        stalled = True
+                    elif emit_status:
+                        pos = _gate.position(qinfo.get("ticket", 0))
+                        if pos != last_pos:
+                            last_pos = pos
+                            yield status_event(s="queue", n=pos)
+                elif now - last_activity > 45:
+                    stalled = True
+                if stalled:
+                    print(f"[chat] stream stalled for conversation {conversation_id}")
+                    nxt.cancel()
+                    try:
+                        await nxt
+                    except BaseException:
+                        pass
+                    break
+                continue
+            token = nxt.result()
+            nxt = None
+            last_activity = now
+            queued_since = None
+            if token is _END:
                 break
             if token.startswith(STATUS_OPEN):      # אירוע סטטוס: עובר ללקוח, אבל לא חלק מהתשובה שנשמרת
+                if cache_personal_event(token):
+                    personal_used = True
                 if token == VISUAL_TOKEN:
                     full_answer = ""               # the text so far is being replaced by cards: what is saved must be the replacement
                 if emit_status:
@@ -1496,6 +1571,17 @@ async def _stream_chat_response(
             if not full_answer.strip():
                 full_answer = langmsg.msg("stalled", question)
                 yield full_answer
+
+        # a plain college answer, written from the knowledge base with nothing personal in it, is kept for the next student who asks the same
+        try:
+            if cache_key and emit_status and not stalled and not personal_used and cache_storable(
+                    full_answer, username, bool(recent_messages), bool(memories), bool(relevant_chunks)):
+                from rag_engine import _USER_AI
+                if _USER_AI.get() is None:
+                    ANSWER_CACHE.put(cache_key, full_answer)
+                    db.bump_api_usage("cache:store")
+        except Exception as e:
+            print(f"[chat] answer cache skipped: {type(e).__name__}: {e}")
 
         marker = docreader.doc_marker(turn_reads) if full_answer.strip() else ""
         if marker:                                                       # saved with the answer and sent to the chat: it links "page 5" in the answer to the file
@@ -1809,9 +1895,17 @@ async def chat_stream_endpoint_v2(req: ChatQuestionV2Request, session=Depends(re
     if not question:
         raise HTTPException(status_code=400, detail="נא להזין שאלה")
     _rate_limit("chat:" + session["user_id"], 15, 60)
-    _rate_limit("chat:all", 150, 60)            # תקרה כוללת: שום שילוב של חשבונות לא יכול לשרוף את מכסת Gemini של כולם
 
     own_moodle_id = session["username"][len("moodle_"):] if session["username"].startswith("moodle_") else None
+    cache_key = cache_key_for(question, req.ctx, (req.lang or "")[:5], bool(req.moodle_token and own_moodle_id)) if req.status else None
+    cached = ANSWER_CACHE.get(cache_key)
+    if cached:
+        # an answer that was already written for the same plain question: no model, no shared limit, no Moodle check (nothing personal is in it)
+        if await db.get_conversation_owner(req.conversation_id) != session["user_id"]:
+            raise HTTPException(status_code=404, detail="השיחה לא נמצאה")
+        db.bump_api_usage("cache:hit")
+        return _cached_response(req.conversation_id, question, cached)
+    _rate_limit("chat:all", 150, 60)            # תקרה כוללת: שום שילוב של חשבונות לא יכול לשרוף את מכסת Gemini של כולם
 
     async def verify():
         if not (req.moodle_token and own_moodle_id):
@@ -1840,7 +1934,7 @@ async def chat_stream_endpoint_v2(req: ChatQuestionV2Request, session=Depends(re
         moodle_wstoken, moodle_uid = token_value, int(uid_value)
     return await _stream_chat_response(
         req.conversation_id, question, session.get("display_name") or session["username"], moodle_wstoken, moodle_uid,
-        user_id=session["user_id"], emit_status=bool(req.status), ctx=req.ctx, lang=(req.lang or "")[:5],
+        user_id=session["user_id"], emit_status=bool(req.status), ctx=req.ctx, lang=(req.lang or "")[:5], cache_key=cache_key,
     )
 
 

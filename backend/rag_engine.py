@@ -25,7 +25,50 @@ ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
 # מנגנון תורים (Queue) למניעת חסימות Rate-Limit ב-API החינמי של גוגל
 # מאפשר עד 2 בקשות מקבילות ל-Gemini בו-זמנית; השאר ממתינים בתור מסודר
 # =====================================================================
-gemini_queue_semaphore = asyncio.Semaphore(8)
+import contextvars
+
+QUEUE_INFO: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("queue_info", default=None)      # the request's own note: {"waiting": bool, "ticket": n}
+
+
+class _Gate:
+    """The semaphore to the model, which also knows how long the line is. A request that has to wait notes it (QUEUE_INFO), so the chat can tell the student
+    "you are number N in line" instead of showing the dots for a minute. The line is first in, first out (asyncio.Semaphore keeps the order)."""
+
+    def __init__(self, n: int):
+        self._sem = asyncio.Semaphore(n)
+        self.n = n
+        self._next = 0          # the number of the next ticket
+        self._served = 0        # how many tickets have left the line (got a place or gave up)
+        self.waiting = 0
+
+    def position(self, ticket: int) -> int:
+        return max(1, ticket - self._served + 1)
+
+    async def __aenter__(self):
+        t = self._next
+        self._next += 1
+        info = QUEUE_INFO.get()
+        queued = self._sem.locked()
+        if queued:
+            self.waiting += 1
+            if info is not None:
+                info["ticket"], info["waiting"] = t, True
+        try:
+            await self._sem.acquire()
+        finally:
+            self._served += 1
+            if queued:
+                self.waiting -= 1
+                if info is not None:
+                    info["waiting"] = False
+        return self
+
+    async def __aexit__(self, *exc):
+        self._sem.release()
+        return False
+
+
+gemini_queue_semaphore = _Gate(8)
 
 # =====================================================================
 # System Prompt קשיח למניעת הזיות (Anti-Hallucination)
