@@ -147,5 +147,42 @@ async def gate_test():
 
 asyncio.run(gate_test())
 
+# ---- regression (found live, 2026-12-13): the answer must run inside ONE task. Reading each token with its own task (ensure_future / wait_for per token) gives every token a COPY
+# of the context, so the Moodle cards dictionary (a context variable set in the first token's task) is gone for the next ones and "my open tasks" came back with no list.
+src = open("main.py", encoding="utf-8").read()
+check("the chat answer is pumped by one task through a queue", "_pump()" in src and "out_q.get()" in src)
+check("no task per token any more", "ensure_future(_next())" not in src and "it.__anext__()" not in src)
+
+
+async def context_test():
+    import contextvars
+    cv = contextvars.ContextVar("cv", default=None)
+
+    async def gen():
+        cv.set({"items": 1})                       # like start_cards(): set once, inside the generator
+        yield "a"
+        yield "b" if cv.get() else "LOST"
+        yield "c" if cv.get() else "LOST"
+
+    q = asyncio.Queue()
+
+    async def pump():
+        async for t in gen():
+            await q.put(t)
+        await q.put(None)
+
+    task = asyncio.ensure_future(pump())
+    got = []
+    while True:
+        t = await q.get()
+        if t is None:
+            break
+        got.append(t)
+    await task
+    return got
+
+
+check("a context variable set inside the answer survives to the last token", asyncio.run(context_test()) == ["a", "b", "c"])
+
 print("\n" + ("ALL PASSED" if not fails else "FAILED: " + ", ".join(fails)))
 sys.exit(1 if fails else 0)

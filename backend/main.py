@@ -1506,64 +1506,74 @@ async def _stream_chat_response(
         QUEUE_MAX_WAIT = 100
         qinfo: dict = {}
         QUEUE_INFO.set(qinfo)
+        # The whole answer runs inside ONE task (the pump) and its tokens come through a queue. (Found by a live bug: reading each token with its own task gave every
+        # token a COPY of the context, so what the engine keeps in context variables - the Moodle cards dictionary, the hidden courses - was lost after the first token and
+        # "my open tasks" came back as buttons with no list in them. Everything that sets a context variable must stay in one task.)
         _END = object()
-        it = answer_stream.__aiter__()
+        out_q: asyncio.Queue = asyncio.Queue()
 
-        async def _next():
+        async def _pump():
             try:
-                return await it.__anext__()
-            except StopAsyncIteration:
-                return _END
+                async for tok in answer_stream:
+                    await out_q.put(("t", tok))
+                await out_q.put(("end", _END))
+            except asyncio.CancelledError:
+                raise
+            except BaseException as e:
+                await out_q.put(("err", e))
 
+        pump = asyncio.ensure_future(_pump())
         stalled = False
         personal_used = False
         last_activity = time.monotonic()
         queued_since = None
         last_pos = None
-        nxt = None
-        while True:
-            if nxt is None:
-                nxt = asyncio.ensure_future(_next())
-            done, _p = await asyncio.wait({nxt}, timeout=2.0)
-            now = time.monotonic()
-            if not done:
-                if qinfo.get("waiting"):
-                    queued_since = queued_since or now
-                    last_activity = now
-                    if now - queued_since > QUEUE_MAX_WAIT:
+        try:
+            while True:
+                try:
+                    kind, token = await asyncio.wait_for(out_q.get(), timeout=2.0)
+                except asyncio.TimeoutError:
+                    now = time.monotonic()
+                    if qinfo.get("waiting"):
+                        queued_since = queued_since or now
+                        last_activity = now
+                        if now - queued_since > QUEUE_MAX_WAIT:
+                            stalled = True
+                        elif emit_status:
+                            pos = _gate.position(qinfo.get("ticket", 0))
+                            if pos != last_pos:
+                                last_pos = pos
+                                yield status_event(s="queue", n=pos)
+                    elif now - last_activity > 45:
                         stalled = True
-                    elif emit_status:
-                        pos = _gate.position(qinfo.get("ticket", 0))
-                        if pos != last_pos:
-                            last_pos = pos
-                            yield status_event(s="queue", n=pos)
-                elif now - last_activity > 45:
-                    stalled = True
-                if stalled:
-                    print(f"[chat] stream stalled for conversation {conversation_id}")
-                    nxt.cancel()
-                    try:
-                        await nxt
-                    except BaseException:
-                        pass
+                    if stalled:
+                        print(f"[chat] stream stalled for conversation {conversation_id}")
+                        break
+                    continue
+                last_activity = time.monotonic()
+                queued_since = None
+                if kind == "end":
                     break
-                continue
-            token = nxt.result()
-            nxt = None
-            last_activity = now
-            queued_since = None
-            if token is _END:
-                break
-            if token.startswith(STATUS_OPEN):      # אירוע סטטוס: עובר ללקוח, אבל לא חלק מהתשובה שנשמרת
-                if cache_personal_event(token):
-                    personal_used = True
-                if token == VISUAL_TOKEN:
-                    full_answer = ""               # the text so far is being replaced by cards: what is saved must be the replacement
-                if emit_status:
-                    yield token
-                continue
-            full_answer += token
-            yield token
+                if kind == "err":
+                    raise token
+                if token.startswith(STATUS_OPEN):      # אירוע סטטוס: עובר ללקוח, אבל לא חלק מהתשובה שנשמרת
+                    if cache_personal_event(token):
+                        personal_used = True
+                    if token == VISUAL_TOKEN:
+                        full_answer = ""               # the text so far is being replaced by cards: what is saved must be the replacement
+                    if emit_status:
+                        yield token
+                    continue
+                full_answer += token
+                yield token
+        finally:
+            if not pump.done():                         # a stall, or the student left: the answer is stopped
+                pump.cancel()
+                try:
+                    await pump
+                except BaseException:
+                    pass
+        it = answer_stream.__aiter__()
         if stalled:
             try:
                 await it.aclose()
