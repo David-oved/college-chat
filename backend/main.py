@@ -1433,6 +1433,8 @@ async def _stream_chat_response(
         #  A one-word question of 4+ letters is a topic too, so it is searched up front like any other.)
         inline_kb = (not _is_smalltalk(question)) and (not route["skip_kb"]) and (bool(_KB_MARKERS.search(head)) or len(head.split()) >= 2 or len(re.sub(r"[\W_]+", "", head)) >= 4 or bool(_Q_WORD_ONLY.match(head)))
         use_tool = not _is_smalltalk(question)              # the search tool is always there: the model can look up whatever the material fetched up front does not cover
+        if emit_status and crisis_level:
+            yield status_event(s="calm")            # the app shows no cute waiting animation on a message of distress
         if emit_status and inline_kb:
             yield status_event(s="kb")
         elif emit_status and route["skip_kb"]:

@@ -89,6 +89,18 @@ def _texts(raw: Any) -> Dict[str, List[str]]:
     return {lang: _lines(r.get(lang)) for lang in LANGS}
 
 
+# the little scenes the app shows while an answer is on its way (drawn in the app's chat.js; the names must match SC_DRAW there)
+SCENES = [["archive", "ארכיון: חיפוש במידע של המכללה"], ["found", "מצא: מניף את הדף"], ["door", "דלת Moodle: דופק ומקבל תיקייה"], ["search", "זכוכית מגדלת: קבצי קורס"],
+          ["calendar", "לוח שנה: מטלות ומבחנים"], ["grades", "לוח ציונים"], ["news", "פעמון: הודעות והכרזות"], ["memory", "מחברת: שמירה בזיכרון"], ["cards", "מסדר כרטיסים"],
+          ["joke", "כובע קסמים: בדיחה"], ["think", "חושב ונדלקת נורה"], ["queue", "מחכה בתור"], ["sleep", "ישן: השרת מתעורר"]]
+
+
+def _scenes(raw: Any) -> Dict[str, Any]:
+    r = raw if isinstance(raw, dict) else {}
+    off = r.get("off") if isinstance(r.get("off"), list) else []
+    return {"on": r.get("on") is not False, "off": [s for s, _ in SCENES if s in off]}
+
+
 def clean(cfg: Any) -> Dict[str, Any]:
     """Whatever arrives (the admin form, an older saved version) becomes a complete, safe configuration; unknown values fall back to the defaults.
     Version 2 settings (the first, bigger version) keep their colour, star, tag, outfit and seasons; everything else of theirs (movements, phrases, bubble) is gone on purpose."""
@@ -116,6 +128,7 @@ def clean(cfg: Any) -> Dict[str, Any]:
                 "intro": _anim(s.get("intro")), "text": _texts(s.get("text")), "enabled": s.get("enabled") is not False,
             })
     out["themes"] = themes
+    out["scenes"] = _scenes(c.get("scenes"))
     i = c.get("intro") if isinstance(c.get("intro"), dict) else {}
     pool = [x for x in (i.get("pool") if isinstance(i.get("pool"), list) else []) if valid_anim(x)]
     out["intro"] = {
@@ -134,4 +147,4 @@ def clean(cfg: Any) -> Dict[str, Any]:
 
 def catalog() -> Dict[str, Any]:
     """What the admin app needs to draw its controls."""
-    return {"entries": ENTRIES, "faces": FACES, "ambients": AMBIENTS, "presets": PRESETS, "slots": SLOTS, "labels": ITEM_LABELS, "themes": THEME_TEMPLATES, "default_intro": DEFAULT_INTRO_ID}
+    return {"entries": ENTRIES, "faces": FACES, "ambients": AMBIENTS, "presets": PRESETS, "slots": SLOTS, "scenes": SCENES, "labels": ITEM_LABELS, "themes": THEME_TEMPLATES, "default_intro": DEFAULT_INTRO_ID}
