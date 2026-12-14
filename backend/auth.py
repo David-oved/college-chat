@@ -160,6 +160,9 @@ async def require_student(authorization: Optional[str] = Header(None)) -> dict:
     session = student_auth.validate_token(token)
     if not session:
         raise HTTPException(status_code=401, detail="ההתחברות פגה או שאינה תקפה, יש להתחבר מחדש")
+    # "test_user" was the account of the open test login (password 1234): its signed sessions last 30 days, so they are refused by name
+    if session.get("username") == "test_user":
+        raise HTTPException(status_code=401, detail="ההתחברות פגה או שאינה תקפה, יש להתחבר מחדש")
     # A signed token can outlive its account (the user was deleted, or the database was reset). Such a token used to pass here and then crash the first write for it
     # (a 500 with no CORS header, which the browser reports as "Failed to fetch" = "no connection to the server"). Now it is a 401, and the app signs in again by itself.
     uid = str(session.get("user_id") or "")

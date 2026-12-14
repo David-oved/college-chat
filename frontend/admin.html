@@ -650,6 +650,30 @@
         <!-- ================= הגדרות ================= -->
         <section id="tabPanel-system" class="tab-panel page hidden">
           <div class="card">
+            <div class="card-head"><div><h2>הודעות מצוקה</h2><p>כשסטודנט כותב על התאבדות, פגיעה עצמית או שהוא לא רוצה לחיות, השרת עונה מיד בנוסח שכאן, בלי המודל ובלי תור. מצוקה קלה יותר (דיכאון, התקף חרדה) נענית על ידי הבוט, והמספרים מצורפים אם שכח. הזיהוי לא ניתן לכיבוי, והמספרים 1201, 101 ו-100 מצורפים תמיד.</p></div></div>
+            <div class="card-body" style="display:flex;flex-direction:column;gap:12px">
+              <label class="field"><span>ההודעה בעברית</span><textarea id="safety_message_he" style="height:auto;min-height:190px;line-height:1.6;resize:vertical" rows="8" maxlength="900" class="input"></textarea></label>
+              <label class="field"><span>ההודעה באנגלית (גם לשפות אחרות)</span><textarea id="safety_message_en" style="height:auto;min-height:120px;line-height:1.6;resize:vertical" rows="5" maxlength="900" dir="ltr" class="input"></textarea></label>
+              <label class="field"><span>ההודעה בצרפתית</span><textarea id="safety_message_fr" style="height:auto;min-height:120px;line-height:1.6;resize:vertical" rows="5" maxlength="900" dir="ltr" class="input"></textarea></label>
+              <div class="flex gap-2 flex-wrap">
+                <label class="field flex-1" style="min-width:180px"><span>מרכז הייעוץ</span><input id="safety_counsel_name" maxlength="60" class="input" /></label>
+                <label class="field" style="min-width:140px"><span>טלפון</span><input id="safety_counsel_phone" maxlength="20" dir="ltr" class="input" /></label>
+                <label class="field flex-1" style="min-width:180px"><span>אימייל</span><input id="safety_counsel_email" maxlength="60" dir="ltr" class="input" /></label>
+                <label class="field flex-1" style="min-width:180px"><span>שעות מענה</span><input id="safety_counsel_hours" maxlength="60" class="input" /></label>
+              </div>
+              <label class="field"><span>ביטויים נוספים שנחשבים דחופים (שורה לכל ביטוי, לפחות 4 תווים)</span><textarea id="safety_phrases" style="height:auto;min-height:84px;line-height:1.6;resize:vertical" rows="3" class="input"></textarea></label>
+              <div class="flex gap-2 flex-wrap">
+                <button type="button" id="safetySaveBtn" onclick="saveSafety()" class="btn btn-primary" disabled><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>שמור</button>
+                <button type="button" onclick="resetSafety()" class="btn"><svg class="ic" aria-hidden="true"><use href="#i-rotate"/></svg>החזר לנוסח המקורי</button>
+              </div>
+              <div class="flex gap-2 flex-wrap">
+                <input id="safetyTestInput" type="text" maxlength="500" class="input flex-1" style="min-width:220px" placeholder="כתוב הודעה לבדיקה: איך השרת יתייחס אליה?" />
+                <button type="button" onclick="testSafety()" class="btn">בדוק</button>
+              </div>
+              <div id="safetyTestResult" class="hint" style="margin:0;white-space:pre-wrap" aria-live="polite"></div>
+            </div>
+          </div>
+          <div class="card">
             <div class="card-head"><div><h2>מכסה יומית</h2><p>מכסת שאלות לסטודנט ביום. כרגע לא פעילה: השאלות ללא הגבלה.</p></div></div>
             <div class="card-body"><div class="flex gap-2 items-end flex-wrap">
               <label class="field"><span>שאלות ליום</span><input id="quotaLimitInput" type="number" min="1" max="100" value="5" class="input" style="width:120px" /></label>
@@ -813,7 +837,7 @@
       mascot: ['אורי, הדמות', 'צבע ולבוש, ערכות נושא לחורף, קיץ ומבחנים, ואנימציית הפתיחה של הצ׳אט. כל שינוי חל אצל כולם בלי עדכון תוכנה.'],
       designs: ['עיצובים', 'כל סוגי הכרטיסים שהבוט מציג, ויצירת עיצובים חדשים עם AI.'],
       moodle: ['חיבור Moodle', 'בדיקת טוקן והפעלה או כיבוי של הפונקציות שהבוט יכול להפעיל.'],
-      system: ['הגדרות', 'מכסה, איפוס משתמש וסיסמת כניסה.'],
+      system: ['הגדרות', 'הודעות מצוקה, מכסה וסיסמה.'],
     };
 
     function switchTab(name) {
@@ -827,6 +851,7 @@
       if (meta) { document.getElementById('pageTitle').textContent = meta[0]; document.getElementById('pageDesc').textContent = meta[1]; }
       document.querySelector('main').scrollTop = 0;
       if (name === 'users') loadUsers();
+      if (name === 'system') loadSafety();
       if (name === 'usage') loadUsage();
       if (name === 'moodle') loadMoodleFunctions();
       if (name === 'mascot') mcLoad().catch(e => showToast('שגיאה בטעינה: ' + e.message, true));
@@ -834,6 +859,55 @@
         const go = () => { if (name === 'designs') pmSub(document.getElementById('pmView-create').classList.contains('hidden') ? 'gallery' : 'create'); };
         if (PM) go(); else pmLoad().then(go).catch(e => showToast('שגיאה בטעינה: ' + e.message, true));
       }
+    }
+
+    // ---- messages of distress: the fixed answer, the counselling center and added phrases
+    const SAFETY_KEYS = ['message_he', 'message_en', 'message_fr', 'counsel_name', 'counsel_phone', 'counsel_email', 'counsel_hours'];
+    let SAFETY_DEFAULTS = null;
+    function safetyFill(cfg) {
+      SAFETY_KEYS.forEach(k => { document.getElementById('safety_' + k).value = cfg[k] || ''; });
+      document.getElementById('safety_phrases').value = (cfg.phrases || []).join('\n');
+    }
+    async function loadSafety() {
+      const btn = document.getElementById('safetySaveBtn');
+      btn.disabled = true;                          // nothing to save before what is saved now is on the screen
+      try {
+        const res = await adminFetch(`${API_BASE}/api/admin/safety`);
+        if (!res.ok) throw new Error(res.status);
+        const data = await res.json();
+        SAFETY_DEFAULTS = data.defaults;
+        safetyFill(data.config);
+        btn.disabled = false;
+      } catch (e) { showToast('שגיאה בטעינת הגדרות המצוקה', true); }
+    }
+    async function saveSafety() {
+      const config = {};
+      SAFETY_KEYS.forEach(k => { config[k] = document.getElementById('safety_' + k).value; });
+      config.phrases = document.getElementById('safety_phrases').value.split('\n');
+      try {
+        const res = await adminFetch(`${API_BASE}/api/admin/safety`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || res.status);
+        safetyFill(data.config);
+        showToast(data.message);
+      } catch (e) { showToast('השמירה נכשלה: ' + e.message, true); }
+    }
+    function resetSafety() {
+      if (!SAFETY_DEFAULTS || !confirm('להחזיר את הנוסח המקורי? צריך ללחוץ "שמור" כדי שזה ייכנס לתוקף.')) return;
+      safetyFill(SAFETY_DEFAULTS);
+    }
+    async function testSafety() {
+      const out = document.getElementById('safetyTestResult');
+      const text = document.getElementById('safetyTestInput').value.trim();
+      if (!text) { out.textContent = ''; return; }
+      try {
+        const res = await adminFetch(`${API_BASE}/api/admin/safety/test`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+        if (!res.ok) throw new Error(res.status);
+        const data = await res.json();
+        out.textContent = data.level === 'urgent' ? 'דחוף: השרת עונה מיד, בלי המודל:\n\n' + data.reply
+          : data.level === 'distress' ? 'מצוקה: הבוט עונה בטון רציני, והמספרים מצורפים אם לא הזכיר אותם.'
+          : 'רגיל: ההודעה מטופלת כמו כל שאלה.';
+      } catch (e) { out.textContent = 'הבדיקה נכשלה'; }
     }
 
     let toastTimer = null;

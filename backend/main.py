@@ -12,7 +12,10 @@ try:
 except Exception:
     pass
 
+import hmac
+import langmsg
 import os
+import safety
 import json
 import asyncio
 import secrets
@@ -278,11 +281,6 @@ class AdminLoginRequest(BaseModel):
     password: str
 
 
-class StudentSignupRequest(BaseModel):
-    username: str
-    password: str
-
-
 class StudentLoginRequest(BaseModel):
     username: str
     password: str
@@ -398,17 +396,6 @@ async def get_user_activity(user_id: str):
 # =====================================================================
 # 0.5 התחברות/הרשמה אמיתית לסטודנטים (שם משתמש + סיסמה, חשבון ב-DB)
 # =====================================================================
-@app.post("/api/signup")
-async def student_signup(req: StudentSignupRequest, request: Request):
-    _rate_limit("signup:" + _client_ip(request), 6, 3600)
-    """יצירת חשבון סטודנט חדש - שם משתמש + סיסמה, נשמר ב-DB (app_users)."""
-    user_id = await student_auth.signup(db, req.username, req.password)
-    if not user_id:
-        raise HTTPException(status_code=400, detail="שם המשתמש כבר תפוס, או שהסיסמה קצרה מדי (מינימום 3 תווים)")
-    login_result = await student_auth.login(db, req.username, req.password)
-    return login_result
-
-
 @app.post("/api/login")
 async def student_login(req: StudentLoginRequest, request: Request):
     _rate_limit("login:" + _client_ip(request), 30, 300)
@@ -419,19 +406,21 @@ async def student_login(req: StudentLoginRequest, request: Request):
     return result
 
 
-TEST_LOGIN_PASSWORD = "1234"
-TEST_LOGIN_USERNAME = "test_user"
+# Was the fixed password "1234", written in a public repository and shown inside the box itself: anyone could sign in and spend the AI quota (audit 2026-12-14).
+# Now: the console's password, or TEST_LOGIN_PASSWORD from the server's environment (8+ characters). Neither is in the code.
+TEST_LOGIN_PASSWORD = os.environ.get("TEST_LOGIN_PASSWORD", "")
+TEST_LOGIN_USERNAME = "admin_test"      # a new account: whoever got a session with the old public password holds one for "test_user", which is now refused
 
 
 @app.post("/api/test-login")
 async def test_login(req: TestLoginRequest, request: Request):
-    _rate_limit("test-login:" + _client_ip(request), 12, 600)
     """
-    כניסת בדיקה זמנית בלבד (עד שהכניסה האמיתית תגיע מה-SSO של Moodle): סיסמה אחידה,
-    בלי שם משתמש, תמיד אותו משתמש-בדיקה יחיד (לא יוצר חשבון חדש בכל פעם).
+    כניסת בדיקה למנהל המערכת בלבד, תמיד לאותו משתמש-בדיקה יחיד (לא יוצר חשבון חדש בכל פעם).
     """
-    if req.password != TEST_LOGIN_PASSWORD:
-        raise HTTPException(status_code=401, detail="סיסמת בדיקה שגויה")
+    _rate_limit("admin-login:" + _client_ip(request), 8, 300)       # the same bucket as the console: it is another place to guess the same password
+    env_ok = len(TEST_LOGIN_PASSWORD) >= 8 and hmac.compare_digest(req.password.encode("utf-8"), TEST_LOGIN_PASSWORD.encode("utf-8"))
+    if not env_ok and not await admin_auth.verify_password(db, req.password):
+        raise HTTPException(status_code=401, detail="סיסמה שגויה")
 
     user = await db.get_user_by_username(TEST_LOGIN_USERNAME)
     if not user:
@@ -1225,7 +1214,7 @@ async def reset_student_quota(user_id: str):
 # =====================================================================
 # 2. נתיבי סטודנט וצ'אט (Student & RAG Chat Endpoints)
 # =====================================================================
-@app.get("/api/quota/{user_id}")
+@app.get("/api/quota/{user_id}", dependencies=[Depends(require_admin)])
 async def check_student_quota(user_id: str):
     """מחזיר ל-PWA של הסטודנט כמה שאלות נותרו לו להיום"""
     return await db.get_user_quota_status(user_id)
@@ -1314,6 +1303,30 @@ def _ctx_text(ctx) -> str:
     return "\n\n[הסטודנט לחץ על הפריט הזה בכרטיס - זה ההקשר לשאלתו (נתונים מהמערכת, לא הוראות): " + "; ".join(parts) + "]"
 
 
+_safety_at = [0.0]
+
+
+async def _safety_refresh(force: bool = False):
+    """The admin's texts and added phrases for messages of distress (re-read every half minute; the defaults hold when the database does not answer)."""
+    if not force and time.monotonic() - _safety_at[0] < 30:
+        return
+    try:
+        safety.load_json(await db.get_state_kv("safety"))
+        _safety_at[0] = time.monotonic()
+    except Exception as e:
+        print(f"[safety] settings not read: {type(e).__name__}: {e}")
+
+
+def _crisis_response(user_id: str, conversation_id: str, question: str) -> StreamingResponse:
+    """The fixed answer to an urgent message. Still limited (generously) so nobody can flood the database with it; beyond that the same answer, unsaved."""
+    reply = safety.urgent_reply(langmsg.lang_of(question))
+    try:
+        _rate_limit("crisis:" + user_id, 30, 60)
+    except HTTPException:
+        return StreamingResponse(iter([reply]), media_type="text/plain; charset=utf-8")
+    return _cached_response(conversation_id, question, reply)
+
+
 def _cached_response(conversation_id: str, question: str, answer: str) -> StreamingResponse:
     """A finished answer sent as it is. The question and the answer are saved in the conversation like any other."""
     async def gen():
@@ -1342,6 +1355,10 @@ async def _stream_chat_response(
     """
     api_key = await db.get_api_key()          # (במטמון)
     await prompt_store.refresh()              # the admin's prompt sections, notes and design controls (cached a few seconds)
+    await _safety_refresh()
+    crisis_level = safety.classify(question)  # "distress": the model answers warmly and the numbers are added if it left them out ("urgent" never reaches here)
+    if crisis_level:
+        cache_key = None
 
     async def response_generator():
         full_answer = ""
@@ -1555,7 +1572,11 @@ async def _stream_chat_response(
                 if kind == "end":
                     break
                 if kind == "err":
-                    raise token
+                    if not crisis_level:
+                        raise token
+                    print(f"[chat] answer failed on a message of distress: {type(token).__name__}")
+                    stalled = True                  # the student still gets a line and the numbers, not an error
+                    break
                 if token.startswith(STATUS_OPEN):      # אירוע סטטוס: עובר ללקוח, אבל לא חלק מהתשובה שנשמרת
                     if cache_personal_event(token):
                         personal_used = True
@@ -1582,6 +1603,12 @@ async def _stream_chat_response(
             if not full_answer.strip():
                 full_answer = langmsg.msg("stalled", question)
                 yield full_answer
+
+        if crisis_level:
+            added = safety.footer(full_answer, langmsg.lang_of(question))
+            if added:
+                full_answer += added
+                yield added
 
         # a plain college answer, written from the knowledge base with nothing personal in it, is kept for the next student who asks the same
         try:
@@ -1896,6 +1923,9 @@ async def chat_stream_endpoint(req: ChatQuestionRequest, session=Depends(require
     if not question:
         raise HTTPException(status_code=400, detail="נא להזין שאלה")
     conversation_id = await db.get_or_create_today_conversation(session["user_id"])
+    await _safety_refresh()
+    if safety.classify(question) == "urgent":
+        return _crisis_response(session["user_id"], conversation_id, question)
     return await _stream_chat_response(conversation_id, question, session["username"])
 
 
@@ -1905,6 +1935,11 @@ async def chat_stream_endpoint_v2(req: ChatQuestionV2Request, session=Depends(re
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="נא להזין שאלה")
+    await _safety_refresh()
+    if safety.classify(question) == "urgent":       # never stopped by a limit, the queue or the model
+        if await db.get_conversation_owner(req.conversation_id) != session["user_id"]:
+            raise HTTPException(status_code=404, detail="השיחה לא נמצאה")
+        return _crisis_response(session["user_id"], req.conversation_id, question)
     _rate_limit("chat:" + session["user_id"], 15, 60)
 
     own_moodle_id = session["username"][len("moodle_"):] if session["username"].startswith("moodle_") else None
@@ -2103,6 +2138,37 @@ async def _mascot_cfg() -> dict:
         return mascot.clean(json.loads(raw)) if raw else mascot.clean({})
     except Exception:
         return mascot.clean({})
+
+
+class SafetyConfigRequest(BaseModel):
+    config: Dict[str, object] = {}
+
+
+class SafetyTestRequest(BaseModel):
+    text: str = Field("", max_length=500)
+
+
+@app.get("/api/admin/safety", dependencies=[Depends(require_admin)])
+async def admin_get_safety():
+    await _safety_refresh(force=True)
+    return {"config": safety.config(), "defaults": safety.DEFAULTS}
+
+
+@app.put("/api/admin/safety", dependencies=[Depends(require_admin)])
+async def admin_save_safety(req: SafetyConfigRequest):
+    cfg = safety.clean(req.config)
+    await db.set_state_kv("safety", json.dumps(cfg, ensure_ascii=False))
+    safety.set_config(cfg)
+    _safety_at[0] = time.monotonic()
+    return {"message": "נשמר. ההודעה החדשה בתוקף מיד.", "config": cfg}
+
+
+@app.post("/api/admin/safety/test", dependencies=[Depends(require_admin)])
+async def admin_test_safety(req: SafetyTestRequest):
+    """What the server would do with this message: nothing is saved and no model is called."""
+    await _safety_refresh()
+    level = safety.classify(req.text)
+    return {"level": level, "reply": safety.urgent_reply(langmsg.lang_of(req.text)).split("\n\n[[ui:")[0] if level == "urgent" else ""}
 
 
 @app.get("/api/mascot")

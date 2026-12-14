@@ -3,6 +3,7 @@ import base64
 import contextvars
 import json
 import re
+import safety
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -615,7 +616,7 @@ def _build_chat_user_turn(
 {context_text}
 =============================
 
-שאלת הסטודנט (הנוכחית): {question}{_answer_language_note(question, ui_lang)}{followup_note(question, recent_messages)}{banter_note(question, recent_messages)}
+שאלת הסטודנט (הנוכחית): {question}{_answer_language_note(question, ui_lang)}{followup_note(question, recent_messages)}{banter_note(question, recent_messages)}{safety.note(question, recent_messages)}
 תשובה (בהתבסס אך ורק על המידע המצורף למעלה, ותוך המשכיות עם השיחה אם רלוונטי):"""
 
 
@@ -876,7 +877,7 @@ async def _stream_chat_inner(
     )
 
     allowed_parts = [user_turn_text]            # everything the model was given: contacts in a UI block must appear in this material or in a tool result
-    _cd()["banter"] = is_banter(question, recent_messages)      # banter is answered in text: no cards are shown for it (the model and the iron rule are both held back)
+    _cd()["banter"] = is_banter(question, recent_messages) and not safety.talk_level(question, recent_messages)      # banter is answered in text: no cards are shown for it (the model and the iron rule are both held back)
     _cd()["allowed"] = allowed_parts            # the iron-rule guard (stream_chat_with_tools) validates its own cards against the same material
 
     async def final_answer(contents):
@@ -948,6 +949,8 @@ async def _stream_chat_inner(
         async def run(p):
             fc = p["functionCall"]
             name, args = fc.get("name", ""), fc.get("args") or {}
+            if name in MEMORY_TOOL_NAMES and safety.classify(question):
+                return "לא נשמר: דברים שנאמרו במצוקה לא נשמרים בזיכרון."
             if name in MEMORY_TOOL_NAMES and user_id:
                 return await run_memory_tool(name, args, user_id, memories)
             if name == "show_ui" and _cd().get("banter"):
@@ -1141,6 +1144,8 @@ def is_banter(question: str, recent_messages=None) -> bool:
 
 
 def banter_note(question: str, recent_messages=None) -> str:
+    if safety.talk_level(question, recent_messages):
+        return ""
     if not is_banter(question, recent_messages):
         return ""
     return ("\n[זו שיחת חולין או שאלה אישית/מתחכמת, לא בקשה למידע. ענה בחום ובהומור קל בטקסט רגיל של עד שלוש שורות, כמו חבר חכם שמבין מה נשאל לפי השיחה. "

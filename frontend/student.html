@@ -122,8 +122,8 @@
              הכניסה "האמיתית" תגיע בעתיד מה-ID+טוקן של אפליקציית Moodle המארחת (ראו את פאנל הבדיקה למטה). -->
         <form id="testLoginForm" onsubmit="handleTestLogin(event)" class="flex flex-col gap-3">
           <div>
-            <label class="block text-xs font-medium text-slate-600 mb-1.5">סיסמת בדיקה</label>
-            <input id="testPasswordInput" type="password" inputmode="numeric" autocomplete="off" placeholder="1234"
+            <label class="block text-xs font-medium text-slate-600 mb-1.5">סיסמת מנהל המערכת</label>
+            <input id="testPasswordInput" type="password" autocomplete="current-password" placeholder="הסיסמה של קונסולת הניהול"
               class="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-sm outline-none transition" />
           </div>
           <button id="testLoginSubmitBtn" type="submit" class="btn-press mt-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-sm transition shadow-sm flex items-center justify-center gap-2">
@@ -131,7 +131,7 @@
           </button>
         </form>
         <p class="text-[11px] text-slate-400 text-center mt-3">
-          זו כניסת בדיקה זמנית בלבד (סיסמה אחידה, בלי חשבון אישי) - הכניסה האמיתית תגיע מאפליקציית המכללה הראשית (Moodle).
+          כניסה לבדיקות של מנהל המערכת בלבד. סטודנטים נכנסים דרך אפליקציית המכללה (Moodle).
         </p>
 
         <button type="button" onclick="toggleMoodlePanel()" class="text-[11px] text-indigo-500 hover:text-indigo-700 underline text-center mt-5">
@@ -335,7 +335,7 @@
       e.preventDefault();
       clearAuthError();
       const password = document.getElementById('testPasswordInput').value;
-      if (!password) { showAuthError('נא להזין סיסמת בדיקה'); return; }
+      if (!password) { showAuthError('נא להזין סיסמה'); return; }
 
       const btn = document.getElementById('testLoginSubmitBtn');
       const text = document.getElementById('testLoginSubmitText');
@@ -357,7 +357,7 @@
       }
       const data = await safeJson(res);
       if (!res.ok) {
-        showAuthError(data.detail || 'סיסמת בדיקה שגויה.');
+        showAuthError(data.detail || 'סיסמה שגויה.');
         return;
       }
       if (!data.token) {
