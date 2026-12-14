@@ -59,6 +59,9 @@ def split_joke(line: str) -> Optional[Tuple[str, str]]:
     s = " ".join(str(line or "").split())
     if s.startswith(("חידה", "הברקה")):
         return None
+    if " || " in s:                                             # the bank's explicit form: setup || punchline [|| style,colour]
+        parts = [p.strip() for p in s.split(" || ")]
+        return (parts[0], parts[1]) if parts[0] and parts[1] else None
     m = _LAST_QUOTE.match(s)                                    # a dialogue: the last thing said is the punchline
     if m:
         return m.group(1).strip(), m.group(2).strip()
@@ -82,7 +85,10 @@ def bank(chunks: Iterable[Dict[str, Any]], category: str) -> List[Dict[str, str]
             m = _NUMBERED.match(line)
             parts = split_joke(m.group(1)) if m else None
             if parts and parts[0] and parts[1]:
-                out.append({"topic": topic, "setup": parts[0], "punch": parts[1]})
+                fields = [f.strip() for f in m.group(1).split(" || ")]
+                look = [x.strip() for x in fields[2].split(",")] if len(fields) > 2 else []
+                out.append({"topic": topic, "setup": parts[0], "punch": parts[1],
+                            "style": look[0] if look else "", "color": look[1] if len(look) > 1 else ""})
     return out
 
 
@@ -98,7 +104,8 @@ def pick(jokes: List[Dict[str, str]], topic: Optional[str], told: Iterable[str],
 def reply(joke: Dict[str, str], complaint: bool, rnd=None) -> str:
     """The whole answer: the card, built and checked like any other, and the chips."""
     from ui_blocks import encode_blocks, resolve_blocks
-    blocks, _ = resolve_blocks([{"type": "joke", "title": joke["setup"], "text": joke["punch"], "color": "orange"}], {}, "")
+    blocks, _ = resolve_blocks([{"type": "joke", "title": joke["setup"], "text": joke["punch"], "style": joke.get("style") or "",
+                                 "color": joke.get("color") or "orange"}], {}, "")
     if not blocks:
         return ""
     text = ""

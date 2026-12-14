@@ -51,6 +51,11 @@ check("a joke already told is not told again", all(j.pick(bank, None, told)["pun
 check("when all were told it starts over", j.pick(bank, None, [b["punch"] for b in bank]) is not None)
 
 
+designed = j.bank([{"category": "בדיחות", "title": "בדיחות כלליות", "text": "1. שאלה: כמה זה? || הרבה מאוד. || rofl,teal\n2. בלי עיצוב? || כן."}], "בדיחות")
+check("explicit form with a design", designed[0] == {"topic": "general", "setup": "שאלה: כמה זה?", "punch": "הרבה מאוד.", "style": "rofl", "color": "teal"})
+check("explicit form without a design", designed[1]["punch"] == "כן." and designed[1]["style"] == "")
+
+
 def cards(answer):
     out = []
     for m in re.finditer(r"\[\[ui:([A-Za-z0-9_\-]+)\]\]", answer):
@@ -61,6 +66,8 @@ def cards(answer):
 a = j.reply(bank[0], False)
 c = cards(a)
 check("the card has the setup and the punchline", c and c[0]["k"] == "joke" and c[0]["ti"] == bank[0]["setup"] and c[0]["tx"] == bank[0]["punch"])
+d = cards(j.reply(designed[0], False))[0]
+check("the card keeps the design the bank gave it", d["s"] == "rofl" and d["co"] == "teal")
 check("chips are about jokes", "[[quick|עוד בדיחה" in a and not a.startswith("טוב"))
 check("a complaint gets a short line first", not j.reply(bank[0], True).startswith("[["))
 
