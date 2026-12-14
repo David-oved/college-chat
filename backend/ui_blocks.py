@@ -236,6 +236,9 @@ _HEB = re.compile(r"[א-ת]")
 _ARB = re.compile(r"[؀-ۿ]")
 
 
+_JOKE_CHATTER = re.compile(r"הנה (?:לך |לכם )?(?:עוד )?(?:אחת|בדיחה|משהו)|שתצחיק|תצחיק אותך|^(?:טוב נו|אוקי,|בסדר,)|\b(?:here(?:'s| is) (?:a|one|another)|another one)\b", re.I)
+
+
 def _joke_style(setup: str, punch: str) -> str:
     """A style for a joke whose style was not given: a very short punchline cracks Uri up or rolls him on the floor, a question gets the drums or the stage, the rest the stage or the laugh.
     Deterministic for the same joke (it is the same card every time it is drawn), different between jokes."""
@@ -660,6 +663,10 @@ def _resolve_blocks(blocks: Any, items: Dict[str, Dict[str, Any]], allowed: str 
             elif raw_style not in STYLES["joke"] or base["s"] == "knock":
                 base = {**base, "s": _joke_style(title, text)}         # no style (or a dialogue style without lines): chosen by the joke, so the cards are not all the same
                 lines = []
+            if len(lines) < 2 and _JOKE_CHATTER.search(text):
+                # found by use: "why did the student bring a ladder?" with "OK, here is one that will really make you laugh" where the answer should be
+                problems.append("בבדיחה, title הוא הפתיח ו-text הוא הפאנץ' בלבד (לא משפט כמו \"הנה עוד אחת\"). שלח שוב בדיחה שלמה.")
+                continue
             if (title and text) or len(lines) >= 2:
                 out.append({**base, "tx": text, **({"it": lines} if lines else {})})
         # ---------------- location / quote / callout / banner / heading

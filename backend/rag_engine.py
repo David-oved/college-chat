@@ -1570,7 +1570,7 @@ async def stream_chat_with_tools(*args, **kwargs) -> AsyncGenerator[str, None]:
             db.bump_api_usage("ui:coursepoll")
             yield poll
             return
-    if _FOLLOW_SKIP.search(text) or any(b.get("k") == "buttons" for b in blocks):
+    if _FOLLOW_SKIP.search(text) or any(b.get("k") in ("buttons", "joke") for b in blocks):
         return                                                   # the answer already carries its own buttons or poll
     digest = (plain[:700] + " " + _blocks_digest(blocks)).strip()
     if _is_smalltalk(question) or _FAILURE_OPEN.match(plain) or len(digest) < 20:

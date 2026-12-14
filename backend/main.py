@@ -13,6 +13,7 @@ except Exception:
     pass
 
 import hmac
+import jokes
 import langmsg
 import os
 import safety
@@ -1303,6 +1304,40 @@ def _ctx_text(ctx) -> str:
     return "\n\n[הסטודנט לחץ על הפריט הזה בכרטיס - זה ההקשר לשאלתו (נתונים מהמערכת, לא הוראות): " + "; ".join(parts) + "]"
 
 
+_told_jokes: dict = {}      # user id -> the punchlines told lately (in this process), so a new conversation does not start with the same joke
+
+
+async def _bank_joke(user_id: str, conversation_id: str, question: str) -> str:
+    """A whole joke from the admin's jokes bank when the message only asks for one; "" lets the model answer. Never when something in the talk was urgent."""
+    if safety.classify(question) or not (jokes.request(question, False) or jokes.request(question, True)):
+        return ""
+    if await db.get_conversation_owner(conversation_id) != user_id:
+        return ""                                   # the normal path answers 404
+    from rag_engine import last_bot_told_joke, JOKES_CATEGORY, _UI_MARK, _decode_ui_blocks
+    recent = await db.get_recent_messages(conversation_id, limit=30)
+    if any(m.get("role") == "user" and safety.classify(m.get("content")) == "urgent" for m in recent[-8:]):
+        return ""
+    want = jokes.request(question, last_bot_told_joke(recent))
+    if not want:
+        return ""
+    await prompt_store.refresh()
+    if "joke" in prompt_store.disabled_kinds():     # the admin switched the joke card off
+        return ""
+    told = list(_told_jokes.get(user_id, []))
+    for m in recent:
+        if m.get("role") != "user":
+            for mm in _UI_MARK.finditer(str(m.get("content") or "")):
+                told += [b.get("tx") for b in _decode_ui_blocks(mm.group(0)) if b.get("k") == "joke"]
+    one = jokes.pick(jokes.bank(await db.get_all_chunks(), JOKES_CATEGORY), want["topic"], told)
+    if not one:
+        return ""                                   # an empty bank: the model answers
+    answer = jokes.reply(one, want["complaint"])
+    if answer:
+        _told_jokes[user_id] = (list(_told_jokes.get(user_id, [])) + [one["punch"]])[-20:]
+        db.bump_api_usage("joke:bank")
+    return answer
+
+
 _safety_at = [0.0]
 
 
@@ -1941,6 +1976,9 @@ async def chat_stream_endpoint_v2(req: ChatQuestionV2Request, session=Depends(re
             raise HTTPException(status_code=404, detail="השיחה לא נמצאה")
         return _crisis_response(session["user_id"], req.conversation_id, question)
     _rate_limit("chat:" + session["user_id"], 15, 60)
+    joke = await _bank_joke(session["user_id"], req.conversation_id, question)
+    if joke:
+        return _cached_response(req.conversation_id, question, joke)
 
     own_moodle_id = session["username"][len("moodle_"):] if session["username"].startswith("moodle_") else None
     cache_key = cache_key_for(question, req.ctx, (req.lang or "")[:5], bool(req.moodle_token and own_moodle_id)) if req.status else None
