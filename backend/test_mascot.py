@@ -17,9 +17,10 @@ def check(name, cond, extra=""):
 
 
 d = m.clean({})
-check("waiting scenes are on by default, Uri in 3D", d["scenes"] == {"on": True, "off": [], "look": "3d"})
+check("waiting scenes are on by default, Uri in 3D", d["scenes"] == {"on": True, "off": [], "look": "3d", "char": "uri"})
 sc = m.clean({"v": 3, "scenes": {"on": False, "off": ["door", "bogus", "joke"]}})["scenes"]
-check("waiting scenes: the switch and known names only", sc == {"on": False, "off": ["door", "joke"], "look": "3d"} and len(m.catalog()["scenes"]) == 13)
+check("waiting scenes: the switch and known names only", sc == {"on": False, "off": ["door", "joke"], "look": "3d", "char": "uri"} and len(m.catalog()["scenes"]) == 13)
+check("the character id: a safe name or Uri", m.clean({"v": 3, "scenes": {"char": "robo-2"}})["scenes"]["char"] == "robo-2" and m.clean({"v": 3, "scenes": {"char": "../x"}})["scenes"]["char"] == "uri" and m.clean({"v": 3, "scenes": {"char": 5}})["scenes"]["char"] == "uri")
 check("the look: classic when the admin says so, anything else is 3D", m.clean({"v": 3, "scenes": {"look": "classic"}})["scenes"]["look"] == "classic" and m.clean({"v": 3, "scenes": {"look": "x"}})["scenes"]["look"] == "3d")
 check("defaults: version 3 and a valid default animation", d["v"] == 3 and m.valid_anim(d["intro"]["fixed"]))
 check("defaults are stable (clean of clean is the same)", m.clean(d) == d)

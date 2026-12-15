@@ -99,7 +99,9 @@ def _scenes(raw: Any) -> Dict[str, Any]:
     r = raw if isinstance(raw, dict) else {}
     off = r.get("off") if isinstance(r.get("off"), list) else []
     # look: "3d" (Uri drawn in 3D, the app loads it on demand) or "classic" (the flat Uri). One switch in the admin app returns every student to the flat one.
-    return {"on": r.get("on") is not False, "off": [s for s, _ in SCENES if s in off], "look": "classic" if r.get("look") == "classic" else "3d"}
+    # char: which 3D character the apps load (a manifest chars/<id>.json beside uri3d.js; "uri" is built in). Any other id falls back to Uri in the app when the file is missing.
+    ch = r.get("char") if isinstance(r.get("char"), str) else "uri"
+    return {"on": r.get("on") is not False, "off": [s for s, _ in SCENES if s in off], "look": "classic" if r.get("look") == "classic" else "3d", "char": ch if re.fullmatch(r"[a-z0-9_-]{1,24}", ch) else "uri"}
 
 
 def clean(cfg: Any) -> Dict[str, Any]:
