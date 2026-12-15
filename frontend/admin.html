@@ -2994,9 +2994,11 @@
     }
     // the little scenes while an answer is on its way: one switch for all, one for each, and a button that plays it in the preview
     function mcScenesCard(c) {
-      c.scenes = c.scenes || { on: true, off: [] };
+      c.scenes = c.scenes || { on: true, off: [], look: '3d' };
       const [card, b] = mcCard('אנימציות בזמן ההמתנה', 'בזמן שהתשובה בדרך, אורי יוצא מהבועה ועושה את מה שהשרת באמת עושה. בהודעות מצוקה ובמצב רגוע אין אנימציה בכל מקרה.');
       b.appendChild(mcRow('להציג אנימציות', mcSw(c.scenes.on, v => { c.scenes.on = v; })));
+      // one switch back to the flat Uri (waiting scenes and jokes); the apps follow within a minute
+      b.appendChild(mcRow('אורי בתלת-ממד (כבוי = אורי השטוח הקלאסי)', mcSw(c.scenes.look !== 'classic', v => { c.scenes.look = v ? '3d' : 'classic'; })));
       (MC.scenes || []).forEach(([id, name]) => {
         const play = el('button', 'btn btn-sm btn-soft', 'הצג'); play.type = 'button'; play.onclick = () => mcPost({ t: 'scene', cfg: MC.cfg, id, label: name });
         b.appendChild(mcRow(name, [mcSw(!c.scenes.off.includes(id), v => { c.scenes.off = c.scenes.off.filter(x => x !== id); if (!v) c.scenes.off.push(id); }), play]));

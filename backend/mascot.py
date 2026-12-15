@@ -98,7 +98,8 @@ SCENES = [["archive", "ארכיון: חיפוש במידע של המכללה"], 
 def _scenes(raw: Any) -> Dict[str, Any]:
     r = raw if isinstance(raw, dict) else {}
     off = r.get("off") if isinstance(r.get("off"), list) else []
-    return {"on": r.get("on") is not False, "off": [s for s, _ in SCENES if s in off]}
+    # look: "3d" (Uri drawn in 3D, the app loads it on demand) or "classic" (the flat Uri). One switch in the admin app returns every student to the flat one.
+    return {"on": r.get("on") is not False, "off": [s for s, _ in SCENES if s in off], "look": "classic" if r.get("look") == "classic" else "3d"}
 
 
 def clean(cfg: Any) -> Dict[str, Any]:
